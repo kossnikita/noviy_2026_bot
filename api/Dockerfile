@@ -2,8 +2,8 @@ FROM node:22-alpine AS overlay_builder
 
 WORKDIR /overlay
 
-COPY overlay/package.json /overlay/package.json
-RUN npm install
+COPY overlay/package.json overlay/package-lock.json overlay/.npmrc /overlay/
+RUN npm ci
 
 COPY overlay/ /overlay/
 

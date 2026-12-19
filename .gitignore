@@ -7,3 +7,6 @@ __pycache__/
 .vscode/
 data
 logs
+
+# AI agents cache
+.kilo

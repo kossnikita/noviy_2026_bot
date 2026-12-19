@@ -1,4 +1,4 @@
-aiogram>=3.23.0
-python-dotenv>=1.2.1
-requests>=2.32.0
-qrcode[pil]>=7.4.2
+aiogram>=3.34.0
+python-dotenv>=1.2.4
+requests>=2.34.2
+qrcode[pil]>=8.3.1
