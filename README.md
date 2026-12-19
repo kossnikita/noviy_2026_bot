@@ -55,6 +55,7 @@ See: `bot/plugins/contests/sample_quiz/` for a minimal example.
 
 ## Notes
 
+- Python 3.15 is required (`requires-python = ">=3.15"`, Docker images use `python:3.15-slim`).
 - Python dependencies are managed with `uv`: `pyproject.toml` and `uv.lock` replace `requirements.txt`.
   Run `uv sync` to install all groups, then `uv run pytest -q` for tests.
 - This project uses `aiogram` v3 API.
