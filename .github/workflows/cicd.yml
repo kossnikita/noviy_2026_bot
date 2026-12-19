@@ -26,16 +26,19 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          uv sync --locked --all-groups
 
       - name: Run tests
         run: |
-          pytest -q
+          uv run --no-sync pytest -q
 
   build-and-push-api:
     needs: pytest
@@ -62,7 +65,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: ./api
+          context: .
+          file: ./api/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
@@ -96,7 +100,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: ./bot
+          context: .
+          file: ./bot/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |

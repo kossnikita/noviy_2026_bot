@@ -1,0 +1,15 @@
+.git
+.github
+.kilo
+.venv
+.env
+.pytest_cache
+**/__pycache__
+**/*.pyc
+*.sqlite3
+data
+logs
+tests
+scripts
+api/overlay/node_modules
+api/overlay/dist

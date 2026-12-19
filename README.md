@@ -55,5 +55,7 @@ See: `bot/plugins/contests/sample_quiz/` for a minimal example.
 
 ## Notes
 
+- Python dependencies are managed with `uv`: `pyproject.toml` and `uv.lock` replace `requirements.txt`.
+  Run `uv sync` to install all groups, then `uv run pytest -q` for tests.
 - This project uses `aiogram` v3 API.
 - API server runs with FastAPI + SQLAlchemy + Alembic migrations.
