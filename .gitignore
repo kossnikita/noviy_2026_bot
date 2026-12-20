@@ -1,5 +1,6 @@
 #ignore all pychache
 __pycache__/
+.pytest_cache
 .env
 *.sqlite3
 .venv/
