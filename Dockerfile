@@ -43,24 +43,24 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nginx curl ffmpeg imagemagick \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=python_builder /app/.venv /app/.venv
-COPY api/ /app/api
-COPY bot/ /app/bot
-COPY core/ /app/core
-COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+RUN addgroup --gid 1000 appuser \
+    && adduser --disabled-password --gecos '' --uid 1000 --gid 1000 appuser \
+    && mkdir -p /app/overlay \
+    && chown appuser:appuser /app /app/overlay
+
+COPY --chown=appuser:appuser --from=python_builder /app/.venv /app/.venv
+COPY --chown=appuser:appuser api/ /app/api
+COPY --chown=appuser:appuser bot/ /app/bot
+COPY --chown=appuser:appuser core/ /app/core
+COPY --chown=appuser:appuser docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # OBS overlay (single-file HTML built by overlay_builder)
-RUN mkdir -p /app/overlay
-COPY --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
+COPY --chown=appuser:appuser --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
 
 # nginx config lives in the api folder
 RUN mv /app/api/nginx.conf /etc/nginx/nginx.conf
 
 RUN chmod +x /app/docker-entrypoint.sh
-
-RUN addgroup --gid 1000 appuser \
-    && adduser --disabled-password --gecos '' --uid 1000 --gid 1000 appuser \
-    && chown -R appuser:appuser /app
 
 USER appuser
 

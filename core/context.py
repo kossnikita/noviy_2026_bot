@@ -88,4 +88,5 @@ def build_services(
         td=td,
         td_bus=td_bus,
     )
+    td.set_media_url_resolver(services.photos.media_url)
     return attach_player(services, resolved_player)

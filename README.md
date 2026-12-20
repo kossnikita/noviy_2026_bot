@@ -31,7 +31,7 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     - `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` – Telegram API credentials for the local Bot API server (https://my.telegram.org)
     - `TELEGRAM_API_BASE_URL` – local Bot API URL used by the bot (default: `http://telegram-bot-api:8081`)
     - `TELEGRAM_LOCAL_DATA_DIR` – shared directory where the local Bot API stores downloaded files (default: `/app/data/telegram-bot-api`)
-    - `STORAGE_BACKEND` – `local` (default, serves processed media from `/img/`) or `s3` (Garage/S3-compatible; configure `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX`)
+    - `STORAGE_BACKEND` – `local` (default, serves processed media from `/img/`) or `s3` (Garage/S3-compatible; configure `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX`, `S3_PRESIGN_TTL_SECONDS` (presigned GET URL TTL, default `86400`)
     - `PHOTOS_DIR` – local storage directory for processed media (default: `/app/data/img`)
     - `PUBLIC_BASE_URL` – absolute HTTPS base URL for `media.new` links (`<PUBLIC_BASE_URL>/media/<id>.<ext>`); served by nginx from `/media/`
 

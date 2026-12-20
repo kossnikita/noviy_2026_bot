@@ -232,9 +232,13 @@ class TdService:
     def __init__(self, db: Db):
         self.db = db
         self._notifier = None
+        self._media_url_resolver = None
 
     def set_notifier(self, notifier) -> None:
         self._notifier = notifier
+
+    def set_media_url_resolver(self, resolver) -> None:
+        self._media_url_resolver = resolver
 
     def _notify(self) -> None:
         callback = self._notifier
@@ -284,13 +288,38 @@ class TdService:
         s.flush()
         return row
 
-    def _row_to_message(self, row: TdEvent) -> dict[str, Any]:
+    def _row_to_message(
+        self, row: TdEvent, *, session: Optional[Session] = None
+    ) -> dict[str, Any]:
         try:
             data = json.loads(row.data_json or "{}")
             if not isinstance(data, dict):
                 data = {}
         except Exception:
             data = {}
+        if row.type == "media.new" and self._media_url_resolver is not None:
+            media_id = data.get("id")
+            if media_id:
+                try:
+                    if session is not None:
+                        photo = session.scalar(
+                            select(Photo).where(
+                                Photo.public_id == str(media_id)
+                            )
+                        )
+                    else:
+                        with self.db.session() as s:
+                            photo = s.scalar(
+                                select(Photo).where(
+                                    Photo.public_id == str(media_id)
+                                )
+                            )
+                    if photo is not None:
+                        data["url"] = self._media_url_resolver(photo.name)
+                except Exception:
+                    logger.exception(
+                        "Failed to refresh media URL id=%s", media_id
+                    )
         return build_td_message(
             row.type, data, seq=int(row.seq), ts=row.created_at
         )
@@ -323,7 +352,7 @@ class TdService:
                     .order_by(TdEvent.seq)
                 )
             )
-            return [self._row_to_message(row) for row in rows]
+            return [self._row_to_message(row, session=s) for row in rows]
 
     def replay_events(
         self,
@@ -347,7 +376,7 @@ class TdService:
                     continue
                 if row.type == "command" and row.created_at < cutoff:
                     continue
-                result.append(self._row_to_message(row))
+                result.append(self._row_to_message(row, session=s))
             return result
 
     # ------------------------------------------------------------------

@@ -30,6 +30,7 @@ from core.services.td import TdService, parse_face_caption
 from core.sqlutil import insert_and_return_scalar
 from core.storage import (
     MediaStorage,
+    S3Storage,
     build_storage_from_env,
 )
 
@@ -171,6 +172,31 @@ class PhotoService:
                 self._photos_dir_override
             )
         return self._storage_cache
+
+    def media_url(self, name: str) -> str:
+        return self._get_storage().url_for(name)
+
+    def _refresh_photo_url(self, photo: Photo) -> Photo:
+        if not photo.public_id:
+            return photo
+        try:
+            storage = self._get_storage()
+        except Exception:
+            logger.exception(
+                "Failed to resolve media storage for photo id=%s",
+                getattr(photo, "id", None),
+            )
+            return photo
+        if not isinstance(storage, S3Storage):
+            return photo
+        try:
+            photo.url = storage.url_for(photo.name)
+        except Exception:
+            logger.exception(
+                "Failed to refresh signed media URL id=%s",
+                getattr(photo, "id", None),
+            )
+        return photo
 
     def _get_processor(self) -> MediaProcessor:
         if self._processor_override is not None:
@@ -331,7 +357,7 @@ class PhotoService:
                     )
                     return MediaImportResult(
                         created=False,
-                        photo=existing,
+                        photo=self._refresh_photo_url(existing),
                         **result_kwargs,
                     )
 
@@ -455,7 +481,7 @@ class PhotoService:
                     saved_name = None
                     return MediaImportResult(
                         created=False,
-                        photo=row,
+                        photo=self._refresh_photo_url(row),
                         **result_kwargs,
                     )
 
@@ -469,7 +495,7 @@ class PhotoService:
                 )
                 return MediaImportResult(
                     created=True,
-                    photo=row,
+                    photo=self._refresh_photo_url(row),
                     **result_kwargs,
                 )
         except MediaError as exc:
@@ -647,13 +673,14 @@ class PhotoService:
             stmt = stmt.limit(int(limit)).offset(
                 int(offset) if after_id is None else 0
             )
-            return list(s.scalars(stmt))
+            rows = list(s.scalars(stmt))
+        return [self._refresh_photo_url(row) for row in rows]
 
     def get_photo(self, photo_id: int) -> Photo:
         with self.db.session() as s:
             row = s.get(Photo, int(photo_id))
             if row is None:
                 raise ServiceError(404, "Photo not found")
-            return row
+        return self._refresh_photo_url(row)
 
 

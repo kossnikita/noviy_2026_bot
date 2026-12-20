@@ -68,6 +68,7 @@ class FakeS3Client:
     def __init__(self) -> None:
         self.puts: list[dict] = []
         self.deletes: list[dict] = []
+        self.presigned: list[dict] = []
 
     def put_object(self, **kwargs):
         body = kwargs.get("Body")
@@ -78,6 +79,22 @@ class FakeS3Client:
     def delete_object(self, **kwargs):
         self.deletes.append(kwargs)
         return {}
+
+    def generate_presigned_url(
+        self, client_method, *, Params=None, ExpiresIn=None, **kwargs
+    ):
+        params = Params or {}
+        self.presigned.append(
+            {
+                "method": client_method,
+                "Params": params,
+                "ExpiresIn": ExpiresIn,
+            }
+        )
+        return (
+            f"https://cdn.example.com/{params.get('Key')}"
+            f"?X-Amz-Expires={ExpiresIn}&X-Amz-Signature=fake"
+        )
 
 
 def _cache_file(local_dir: Path, name: str, data: bytes = b"original") -> Path:
@@ -538,8 +555,17 @@ def test_import_with_s3_storage(file_db, tmp_path):
     photo = results[0].photo
     assert photo.url == (
         f"https://cdn.example.com/media/{photo.public_id}.jpg"
+        "?X-Amz-Expires=86400&X-Amz-Signature=fake"
     )
     assert photo.name == f"{photo.public_id}.jpg"
+    assert client.presigned[-1] == {
+        "method": "get_object",
+        "Params": {
+            "Bucket": "party",
+            "Key": f"media/{photo.public_id}.jpg",
+        },
+        "ExpiresIn": 86400,
+    }
     assert len(client.puts) == 1
     put = client.puts[0]
     assert put["Bucket"] == "party"

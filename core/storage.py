@@ -12,6 +12,8 @@ from core.env import get_env
 
 logger = logging.getLogger("core.storage")
 
+DEFAULT_S3_PRESIGN_TTL_SECONDS = 24 * 60 * 60
+
 
 class StorageError(Exception):
     """Raised when a processed media file cannot be stored or removed."""
@@ -130,6 +132,7 @@ class S3Config:
     region: str
     public_base_url: str
     prefix: str = ""
+    presign_ttl_seconds: int = DEFAULT_S3_PRESIGN_TTL_SECONDS
 
 
 def _env_value(
@@ -154,6 +157,15 @@ def load_s3_config(
         "region": _env_value("S3_REGION", None, env),
         "public_base_url": _env_value("S3_PUBLIC_BASE_URL", None, env),
         "prefix": _env_value("S3_PREFIX", "", env) or "",
+        "presign_ttl_seconds": _env_value(
+            "S3_PRESIGN_TTL_SECONDS",
+            _env_value(
+                "S3_URL_TTL_SECONDS",
+                str(DEFAULT_S3_PRESIGN_TTL_SECONDS),
+                env,
+            ),
+            env,
+        ),
     }
     missing = [
         env_name
@@ -171,6 +183,16 @@ def load_s3_config(
         raise StorageConfigError(
             "STORAGE_BACKEND=s3 requires: " + ", ".join(missing)
         )
+    try:
+        presign_ttl_seconds = int(str(values["presign_ttl_seconds"]))
+    except (TypeError, ValueError) as exc:
+        raise StorageConfigError(
+            "S3_PRESIGN_TTL_SECONDS must be a positive integer"
+        ) from exc
+    if presign_ttl_seconds <= 0:
+        raise StorageConfigError(
+            "S3_PRESIGN_TTL_SECONDS must be a positive integer"
+        )
     return S3Config(
         endpoint_url=str(values["endpoint_url"]),
         bucket=str(values["bucket"]),
@@ -179,6 +201,7 @@ def load_s3_config(
         region=str(values["region"]),
         public_base_url=str(values["public_base_url"]),
         prefix=str(values["prefix"] or "").strip("/"),
+        presign_ttl_seconds=presign_ttl_seconds,
     )
 
 
@@ -190,15 +213,21 @@ class S3Storage:
         bucket: str,
         prefix: str = "",
         public_base_url: str,
+        presign_ttl_seconds: int = DEFAULT_S3_PRESIGN_TTL_SECONDS,
     ) -> None:
         if not bucket:
             raise StorageConfigError("S3 bucket is required")
         if not public_base_url:
             raise StorageConfigError("S3 public base URL is required")
+        if int(presign_ttl_seconds) <= 0:
+            raise StorageConfigError(
+                "S3 presigned URL TTL must be positive"
+            )
         self._client = client
         self.bucket = bucket
         self.prefix = str(prefix or "").strip("/")
         self.public_base_url = str(public_base_url).rstrip("/")
+        self.presign_ttl_seconds = int(presign_ttl_seconds)
 
     def _key(self, name: str) -> str:
         safe_name = _validate_name(name)
@@ -207,7 +236,17 @@ class S3Storage:
         return safe_name
 
     def url_for(self, name: str) -> str:
-        return f"{self.public_base_url}/{self._key(name)}"
+        key = self._key(name)
+        try:
+            return self._client.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": self.bucket, "Key": key},
+                ExpiresIn=self.presign_ttl_seconds,
+            )
+        except Exception as exc:
+            raise StorageError(
+                f"failed to generate presigned URL for {key}: {exc}"
+            ) from exc
 
     def save(
         self,
@@ -232,7 +271,7 @@ class S3Storage:
             raise StorageError(f"failed to upload {key}: {exc}") from exc
         return StoredFile(
             name=safe_name,
-            url=f"{self.public_base_url}/{key}",
+            url=self.url_for(safe_name),
             key=key,
         )
 
@@ -303,6 +342,7 @@ def build_storage_from_env(
             bucket=cfg.bucket,
             prefix=cfg.prefix,
             public_base_url=cfg.public_base_url,
+            presign_ttl_seconds=cfg.presign_ttl_seconds,
         )
     raise StorageConfigError(
         f"unsupported STORAGE_BACKEND={backend!r}; expected 'local' or 's3'"
@@ -313,6 +353,7 @@ def build_storage_from_env(
 build_storage = build_storage_from_env
 
 __all__ = [
+    "DEFAULT_S3_PRESIGN_TTL_SECONDS",
     "LocalStorage",
     "MediaStorage",
     "S3Config",

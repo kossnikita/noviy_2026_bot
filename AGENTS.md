@@ -89,7 +89,7 @@ Copy `.env.example` to `.env` and fill values. Main variables:
 - `BOT_API_TOKEN` – shared token for the external HTTP API/overlay/WebSocket; API requests use `Authorization: Bearer <token>` or `X-API-Token: <token>`. The bot does not use it.
 - `DB_PATH`, `DATABASE_URL` – SQLite path or PostgreSQL URL (`postgresql+psycopg://...`). Compose uses PostgreSQL.
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI` – optional Spotify integration.
-- `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_API_BASE_URL`, `TELEGRAM_LOCAL_DATA_DIR` – local Bot API server (`telegram-bot-api` compose service) used by the bot; `STORAGE_BACKEND=local|s3`, `PUBLIC_BASE_URL` and `S3_*` configure processed-media storage and absolute `/media/` links; TouchDesigner connects to `/ws/td`.
+- `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_API_BASE_URL`, `TELEGRAM_LOCAL_DATA_DIR` – local Bot API server (`telegram-bot-api` compose service) used by the bot; `STORAGE_BACKEND=local|s3`, `PUBLIC_BASE_URL` and `S3_*` configure processed-media storage (S3 URLs are presigned GET links, default TTL 24h via `S3_PRESIGN_TTL_SECONDS`) and absolute `/media/` links; TouchDesigner connects to `/ws/td`.
 - `DATA_DIR`, `PHOTOS_DIR` – optional data/photos directories (defaults `/app/data`, `/app/data/img`; shared volume `/app/data`).
 
 API auth middleware protects endpoints except documented public routes (for example `/health`). Never commit `.env` or secrets.

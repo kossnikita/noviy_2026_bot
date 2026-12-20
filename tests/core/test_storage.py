@@ -18,6 +18,7 @@ class FakeS3Client:
     def __init__(self) -> None:
         self.puts: list[dict] = []
         self.deletes: list[dict] = []
+        self.presigned: list[dict] = []
 
     def put_object(self, **kwargs):
         body = kwargs.get("Body")
@@ -28,6 +29,22 @@ class FakeS3Client:
     def delete_object(self, **kwargs):
         self.deletes.append(kwargs)
         return {}
+
+    def generate_presigned_url(
+        self, client_method, *, Params=None, ExpiresIn=None, **kwargs
+    ):
+        self.presigned.append(
+            {
+                "method": client_method,
+                "Params": Params,
+                "ExpiresIn": ExpiresIn,
+            }
+        )
+        params = Params or {}
+        return (
+            f"https://cdn.example.com/{params.get('Key')}"
+            f"?X-Amz-Expires={ExpiresIn}&X-Amz-Signature=fake"
+        )
 
 
 def test_local_storage_saves_atomically_and_deletes(tmp_path):
@@ -75,8 +92,17 @@ def test_s3_storage_key_content_type_and_url(tmp_path):
     src.write_bytes(b"video-bytes")
     stored = storage.save(src, "vid.mp4", content_type="video/mp4")
     assert stored.key == "media/nested/vid.mp4"
-    assert stored.url == "https://cdn.example.com/media/nested/vid.mp4"
+    assert stored.url == (
+        "https://cdn.example.com/media/nested/vid.mp4"
+        "?X-Amz-Expires=86400&X-Amz-Signature=fake"
+    )
+    assert storage.url_for("vid.mp4") == stored.url
     assert stored.name == "vid.mp4"
+    assert client.presigned[-1] == {
+        "method": "get_object",
+        "Params": {"Bucket": "party", "Key": "media/nested/vid.mp4"},
+        "ExpiresIn": 86400,
+    }
     assert len(client.puts) == 1
     put = client.puts[0]
     assert put["Bucket"] == "party"
@@ -100,7 +126,10 @@ def test_s3_storage_without_prefix(tmp_path):
     src.write_bytes(b"img")
     stored = storage.save(src, "pic.jpg", content_type="image/jpeg")
     assert stored.key == "pic.jpg"
-    assert stored.url == "https://cdn.example.com/pic.jpg"
+    assert stored.url == (
+        "https://cdn.example.com/pic.jpg"
+        "?X-Amz-Expires=86400&X-Amz-Signature=fake"
+    )
 
 
 def test_build_storage_from_env_local_by_default(tmp_path, monkeypatch):
@@ -158,6 +187,29 @@ def test_build_storage_from_env_s3_uses_client_factory():
     assert storage.prefix == "media"
     assert captured["cfg"].endpoint_url == "http://garage:3900"
     assert load_s3_config(env).prefix == "media"
+    assert storage.presign_ttl_seconds == 86400
+
+
+def test_s3_presign_ttl_can_be_configured_from_env():
+    env = {
+        "STORAGE_BACKEND": "s3",
+        "S3_ENDPOINT_URL": "http://garage:3900",
+        "S3_BUCKET": "party",
+        "S3_ACCESS_KEY_ID": "key",
+        "S3_SECRET_ACCESS_KEY": "secret",
+        "S3_REGION": "us-east-1",
+        "S3_PUBLIC_BASE_URL": "https://cdn.example.com",
+        "S3_PRESIGN_TTL_SECONDS": "3600",
+    }
+    captured = {}
+
+    def _factory(cfg):
+        captured["cfg"] = cfg
+        return FakeS3Client()
+
+    storage = build_storage_from_env(environ=env, client_factory=_factory)
+    assert captured["cfg"].presign_ttl_seconds == 3600
+    assert storage.presign_ttl_seconds == 3600
 
 
 def test_build_storage_from_env_rejects_unknown_backend():
