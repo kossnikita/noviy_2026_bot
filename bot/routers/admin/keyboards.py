@@ -1,42 +1,126 @@
 from __future__ import annotations
 
-from aiogram.types import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-)
+from typing import Any
+
+from aiogram.types import InlineKeyboardMarkup
 
 from bot.plugins.loader import registry
+from bot.ui import btn, kb
+
+ADMIN_MENU_CB = "admin:menu"
+ADMIN_REFRESH_CB = "admin:refresh"
+ADMIN_TOGGLE_USERS_CB = "admin:toggle_users"
+ADMIN_TRACKS_CB = "admin:tracks"
+ADMIN_LIMIT_SET_PREFIX = "admin:limit:set:"
+ADMIN_LIMIT_CUSTOM_CB = "admin:limit:custom"
+ADMIN_CLOSE_SET_CB = "admin:close:set"
+ADMIN_CLOSE_CLEAR_CB = "admin:close:clear"
+ADMIN_BLACKLIST_CB = "admin:blacklist"
+ADMIN_BL_ASK_PREFIX = "admin:bl:ask:"
+ADMIN_BL_DELOK_PREFIX = "admin:bl:delok:"
+ADMIN_ANNOUNCE_CB = "admin:announce"
+ADMIN_ANNOUNCE_CONFIRM_CB = "admin:announce:confirm"
+ADMIN_ANNOUNCE_RETRY_CB = "admin:announce:retry"
+ADMIN_ANNOUNCE_CANCEL_CB = "admin:announce:cancel"
+
+
+def _plugin_rows() -> list[list]:
+    rows = []
+    seen: set[str] = set()
+    for entry in registry.admin_menu_entries():
+        if not entry:
+            continue
+        text, callback = entry
+        if not text or not callback or callback in seen:
+            continue
+        seen.add(callback)
+        rows.append([btn(text, callback_data=callback)])
+    return rows
 
 
 def build_admin_menu_keyboard() -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(text=text, callback_data=cb)]
-        for text, cb in registry.admin_menu_entries()
-    ]
-    if not rows:
-        rows = [
-            [
-                InlineKeyboardButton(
-                    text="Нет модулей админки", callback_data="noop"
-                )
-            ]
+        [
+            btn(
+                "🔄 Обновить",
+                callback_data=ADMIN_REFRESH_CB,
+                style="primary",
+            ),
+            btn("📢 Рассылка", callback_data=ADMIN_ANNOUNCE_CB),
         ]
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+    ]
+    rows.extend(_plugin_rows())
+    rows.append(
+        [btn("👥 Приём новых: вкл/выкл", callback_data=ADMIN_TOGGLE_USERS_CB)]
+    )
+    rows.append(
+        [btn("📋 Чёрный список", callback_data=ADMIN_BLACKLIST_CB)]
+    )
+    return kb(*rows)
+
+
+def tracks_settings_keyboard(state: dict[str, Any]) -> InlineKeyboardMarkup:
+    max_tracks = int(state.get("max_tracks") or 0)
+    close_ts = state.get("close_ts")
+
+    preset_values = (0, 1, 3, 5)
+    preset_row = []
+    for value in preset_values:
+        label = "Без лимита" if value == 0 else str(value)
+        preset_row.append(
+            btn(
+                label,
+                callback_data=f"{ADMIN_LIMIT_SET_PREFIX}{value}",
+                style="primary" if max_tracks == value else None,
+            )
+        )
+    second_row = [
+        btn(
+            "10",
+            callback_data=f"{ADMIN_LIMIT_SET_PREFIX}10",
+            style="primary" if max_tracks == 10 else None,
+        ),
+        btn("✏️ Свой лимит", callback_data=ADMIN_LIMIT_CUSTOM_CB),
+    ]
+
+    if close_ts is not None:
+        close_row = [
+            btn(
+                "⏰ Изменить время",
+                callback_data=ADMIN_CLOSE_SET_CB,
+            ),
+            btn(
+                "🔓 Открыть сейчас",
+                callback_data=ADMIN_CLOSE_CLEAR_CB,
+                style="success",
+            ),
+        ]
+    else:
+        close_row = [
+            btn("⏰ Задать время закрытия", callback_data=ADMIN_CLOSE_SET_CB)
+        ]
+
+    return kb(
+        preset_row,
+        second_row,
+        close_row,
+        [btn("⬅️ В админ-панель", callback_data=ADMIN_MENU_CB)],
+    )
 
 
 def tracks_close_confirm_kb(close_ts: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="✅ Подтвердить",
-                    callback_data=f"tracks:close:confirm:{close_ts}",
-                ),
-                InlineKeyboardButton(
-                    text="❌ Отмена",
-                    callback_data="tracks:close:cancel",
-                ),
-            ]
+    return kb(
+        [
+            btn(
+                "✅ Подтвердить",
+                callback_data=f"tracks:close:confirm:{close_ts}",
+                style="success",
+            ),
+            btn(
+                "❌ Отмена",
+                callback_data="tracks:close:cancel",
+                style="danger",
+            ),
         ]
     )
 

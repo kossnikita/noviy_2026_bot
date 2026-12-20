@@ -129,7 +129,7 @@ class TracksService:
             return s.scalar(stmt) is not None
 
     def list_by_records(
-        self, user_id: int, limit: int = 20
+        self, user_id: int, limit: int = 20, offset: int = 0
     ) -> list[TrackRecord]:
         with self.db.session() as s:
             stmt = (
@@ -137,8 +137,24 @@ class TracksService:
                 .where(SpotifyTrack.added_by == int(user_id))
                 .order_by(SpotifyTrack.added_at.desc(), SpotifyTrack.id.desc())
                 .limit(int(limit))
+                .offset(max(0, int(offset)))
             )
             return [self._row_to_record(t) for t in s.scalars(stmt)]
+
+    def get_user_track(
+        self, user_id: int, spotify_id: str
+    ) -> Optional[TrackRecord]:
+        with self.db.session() as s:
+            stmt = (
+                select(SpotifyTrack)
+                .where(
+                    SpotifyTrack.added_by == int(user_id),
+                    SpotifyTrack.spotify_id == spotify_id,
+                )
+                .limit(1)
+            )
+            row = s.scalar(stmt)
+            return self._row_to_record(row) if row is not None else None
 
     def list_by_user(self, user_id: int, limit: int = 20):
         """Legacy tuple format used by older callers/tests."""

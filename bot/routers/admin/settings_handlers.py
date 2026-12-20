@@ -2,28 +2,31 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Optional
 
-from aiogram import Router
+from aiogram import F, Router
+from aiogram.enums import ChatType
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from bot.routers.admin.dashboard import AdminDeps
 from bot.routers.admin.guards import is_admin_message
-from core.services import SettingsService
 
 logger = logging.getLogger("admin.settings")
 
 
-def register_settings_handlers(
-    router: Router,
-    *,
-    settings: Optional[SettingsService],
-    admin_id: int,
-) -> None:
-    @router.message(Command("toggle_new_users"))
-    async def toggle_new_users(message: Message) -> None:
-        if not is_admin_message(message, admin_id):
+def register_settings_handlers(router: Router, *, deps: AdminDeps) -> None:
+    settings = deps.settings
+
+    @router.message(
+        Command("toggle_new_users"), F.chat.type == ChatType.PRIVATE
+    )
+    async def toggle_new_users(
+        message: Message, state: FSMContext
+    ) -> None:
+        if not is_admin_message(message, deps.admin_id):
             return
+        await state.clear()
         if settings is None:
             await message.reply("Репозиторий настроек недоступен.")
             return

@@ -181,3 +181,144 @@ async def test_menu_requires_registration(db, bot_and_session, admin_id):
         and "/start" in (r.method.text or "")
         for r in session.requests
     )
+
+
+@pytest.mark.asyncio
+async def test_start_help_and_menu_offer_clear_navigation(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    router = setup_common_router(
+        services.users,
+        admin_id,
+        services.settings,
+        services.blacklist,
+    )
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=20,
+            chat_id=110,
+            user_id=210,
+            text="/start",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    start_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 110
+    ][-1]
+    start_cb = [
+        b.callback_data
+        for row in start_msg.reply_markup.inline_keyboard
+        for b in row
+    ]
+    assert "tracks:menu" in start_cb
+    assert "tracks:my" in start_cb
+    assert "Добро пожаловать" in start_msg.text
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=21,
+            chat_id=110,
+            user_id=210,
+            text="/help",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    help_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 110
+    ][-1]
+    assert "/track" in help_msg.text
+    assert "Команды администратора" not in help_msg.text
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=22,
+            chat_id=111,
+            user_id=admin_id,
+            text="/help",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    admin_help = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 111
+    ][-1]
+    assert "Команды администратора" in admin_help.text
+    assert "/admin" in admin_help.text
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=23,
+            chat_id=111,
+            user_id=admin_id,
+            text="/menu",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    menu_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 111
+    ][-1]
+    assert "пусто" not in menu_msg.text.lower()
+    menu_cb = [
+        b.callback_data
+        for row in menu_msg.reply_markup.inline_keyboard
+        for b in row
+    ]
+    assert "admin:menu" in menu_cb
+
+
+@pytest.mark.asyncio
+async def test_admin_notification_escapes_user_name(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    router = setup_common_router(
+        services.users,
+        admin_id,
+        services.settings,
+        services.blacklist,
+    )
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=30,
+            chat_id=120,
+            user_id=220,
+            text="/start",
+            username="a<b",
+            first_name="A & B",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    admin_msgs = [
+        r.method.text
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == admin_id
+    ]
+    assert admin_msgs
+    assert "A &amp; B" in admin_msgs[-1]
+    assert "a&lt;b" in admin_msgs[-1]

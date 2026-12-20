@@ -46,7 +46,7 @@ class RegistrationRequiredMiddleware(BaseMiddleware):
                             (event.text or ""),
                         )
                         await event.answer(
-                            "Сначала зарегистрируйтесь командой /start."
+                            "Чтобы подключиться, нажмите /start."
                         )
                         return None
 
@@ -63,7 +63,7 @@ class RegistrationRequiredMiddleware(BaseMiddleware):
                         )
                         try:
                             await event.answer(
-                                "Сначала зарегистрируйтесь командой /start.",
+                                "Чтобы подключиться, нажмите /start.",
                                 show_alert=True,
                             )
                         except Exception:

@@ -10,6 +10,7 @@ import logging
 from aiogram import Bot
 
 from bot.integrations.spotify_client import SpotifyClient
+from bot.ui import esc
 from core.services import TracksService
 
 _LOG = logging.getLogger("tracks_duration_check")
@@ -135,7 +136,8 @@ async def _check_track_durations(
 
                 message_text = (
                     f"⚠️ <b>Трек удалён из списка</b>\n\n"
-                    f"Ваш трек <b>{track_artist}</b> — <b>{track_name}</b> "
+                    f"Ваш трек <b>{esc(track_artist)}</b> — "
+                    f"<b>{esc(track_name)}</b> "
                     f"был удалён, так как его длительность ({track_duration_str}) "
                     f"превышает максимально допустимую ({max_duration_str}).\n\n"
                     f"Пожалуйста, замените его на другой трек с помощью команды /track."

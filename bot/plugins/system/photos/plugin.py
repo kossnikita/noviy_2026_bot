@@ -8,12 +8,17 @@ from typing import Optional
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
-from aiogram.types import Message
+from aiogram.types import Message, ReactionTypeEmoji
 
 from bot.context import BotContext, resolve_context
 from bot.plugins.system.photos.dedup import PhotoDedupCache
 
 _LOG = logging.getLogger("photos")
+
+_SUCCESS_EMOJI = "🔥"
+_ERROR_EMOJI = "❌"
+_SUCCESS_FALLBACKS = ("🔥", "👍", "❤", "✅", "👌")
+_ERROR_FALLBACKS = ("❌", "😕", "👎", "😢", "⚠")
 
 
 def _tmp_dir() -> Path:
@@ -26,6 +31,55 @@ def _photo_suffix(file_path: Optional[str]) -> str:
         return ".jpg"
     suffix = "." + value.rsplit(".", 1)[-1]
     return suffix if len(suffix) <= 8 else ".jpg"
+
+
+def _available_emojis(chat) -> list[str]:
+    reactions = getattr(chat, "available_reactions", None) or []
+    emojis: list[str] = []
+    for reaction in reactions:
+        emoji = getattr(reaction, "emoji", None)
+        if emoji:
+            emojis.append(str(emoji))
+    return emojis
+
+
+def _choose_emoji(
+    chat,
+    preferred: str,
+    fallbacks: tuple[str, ...],
+    *,
+    exclude: Optional[str] = None,
+) -> str:
+    available = _available_emojis(chat)
+    if not available:
+        return preferred if preferred != exclude else next(
+            (e for e in fallbacks if e != exclude), preferred
+        )
+    candidates = (preferred, *fallbacks)
+    for emoji in candidates:
+        if emoji in available and emoji != exclude:
+            return emoji
+    for emoji in available:
+        if emoji != exclude:
+            return emoji
+    return preferred
+
+
+async def _react(bot: Bot, message: Message, emoji: str) -> None:
+    try:
+        await bot.set_message_reaction(
+            chat_id=int(message.chat.id),
+            message_id=int(message.message_id),
+            reaction=[ReactionTypeEmoji(emoji=emoji)],
+        )
+    except Exception as e:
+        _LOG.warning(
+            "Failed to set photo reaction chat_id=%s message_id=%s emoji=%s: %s",
+            message.chat.id,
+            message.message_id,
+            emoji,
+            e,
+        )
 
 
 class Plugin:
@@ -77,8 +131,19 @@ class Plugin:
             )
             return
 
+        success_emoji = _choose_emoji(
+            chat, _SUCCESS_EMOJI, _SUCCESS_FALLBACKS
+        )
+        error_emoji = _choose_emoji(
+            chat,
+            _ERROR_EMOJI,
+            _ERROR_FALLBACKS,
+            exclude=success_emoji,
+        )
+
         self._dedup.mark_inflight(unique_id)
         dst_path: Optional[Path] = None
+        saved = False
         try:
             try:
                 file = await bot.get_file(best.file_id)
@@ -114,6 +179,7 @@ class Plugin:
                     getattr(row, "id", None),
                 )
                 self._dedup.mark_processed(unique_id)
+                saved = True
             except Exception:
                 _LOG.exception("Failed to save photo %s", filename)
         finally:
@@ -123,3 +189,6 @@ class Plugin:
                     dst_path.unlink(missing_ok=True)
                 except Exception:
                     _LOG.exception("Failed to remove temp photo %s", dst_path)
+            await _react(
+                bot, message, success_emoji if saved else error_emoji
+            )

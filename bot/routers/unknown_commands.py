@@ -1,10 +1,15 @@
+from __future__ import annotations
+
 import logging
 
-from aiogram import Router, F
+from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import StateFilter
 from aiogram.fsm.state import default_state
 from aiogram.types import Message
+
+from bot.ui import btn, kb
+from bot.routers.common import MENU_OPEN_CB
 
 
 def setup_unknown_commands_router() -> Router:
@@ -27,8 +32,10 @@ def setup_unknown_commands_router() -> Router:
             getattr(message.from_user, "username", None),
         )
         await message.answer(
-            "Неизвестная команда.\n"
-            "Доступно: /menu, /track, /mytracks"
+            "Неизвестная команда.\nПомощь: /help",
+            reply_markup=kb(
+                [btn("Меню", callback_data=MENU_OPEN_CB, style="primary")]
+            ),
         )
 
     logger.info("Unknown-command handler registered")

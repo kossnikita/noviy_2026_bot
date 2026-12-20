@@ -63,12 +63,16 @@ def setup_dispatcher(ctx: BotContext) -> Dispatcher:
         services.settings,
         services.blacklist,
     )
+    event_timezone = "UTC"
+    if ctx.config is not None:
+        event_timezone = ctx.config.event_timezone or "UTC"
     admin_router = setup_admin_router(
         services.users,
         services.chats,
         ctx.admin_id,
         services.blacklist,
         services.settings,
+        timezone_name=event_timezone,
     )
     group_router = setup_group_router(services.chats, services.users)
     unknown_router = setup_unknown_commands_router()

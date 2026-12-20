@@ -39,6 +39,10 @@ async def test_voucher_sync_sends_new_voucher_and_records_message(db):
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == 555
     assert str(v.code) in bot.send_photo.await_args.kwargs["caption"]
+    markup = bot.send_photo.await_args.kwargs["reply_markup"]
+    copy_button = markup.inline_keyboard[0][0]
+    assert copy_button.text == "Скопировать код"
+    assert copy_button.copy_text.text == str(v.code)
 
     messages = services.voucher_messages.list_messages(user_id=555)
     assert len(messages) == 1

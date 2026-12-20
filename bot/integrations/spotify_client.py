@@ -111,14 +111,27 @@ class SpotifyClient:
             raise ValueError(f"Invalid Spotify track payload: {spotify_id}")
         return track
 
-    def search_track(self, query: str) -> Optional[SpotifyTrack]:
+    def search_tracks(
+        self, query: str, *, limit: int = 5
+    ) -> list[SpotifyTrack]:
         value = (query or "").strip()
         if not value:
-            return None
+            return []
+        safe_limit = max(1, min(int(limit), 10))
         data = self._get(
-            "/search", params={"type": "track", "limit": 1, "q": value}
+            "/search",
+            params={"type": "track", "limit": safe_limit, "q": value},
         )
         items = ((data.get("tracks") or {}).get("items")) or []
-        if not items:
-            return None
-        return _track_from_payload(items[0])
+        tracks: list[SpotifyTrack] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            track = _track_from_payload(item)
+            if track is not None:
+                tracks.append(track)
+        return tracks
+
+    def search_track(self, query: str) -> Optional[SpotifyTrack]:
+        tracks = self.search_tracks(query, limit=1)
+        return tracks[0] if tracks else None

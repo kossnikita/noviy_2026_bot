@@ -27,6 +27,7 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     - `ADMIN_ID` – numeric Telegram user ID of the admin
     - `DB_PATH` – path to SQLite DB (default: database.sqlite3)
     - `BOT_API_TOKEN` – shared token for external API/overlay/WebSocket clients
+    - `EVENT_TIMEZONE` – optional timezone for parsing admin-entered track close times (default: `UTC`, e.g. `Europe/Moscow`)
 
     API requests must include a token:
     - `Authorization: Bearer <BOT_API_TOKEN>` (recommended)
@@ -53,11 +54,14 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
 
 ## Admin Commands
 
-- `/admin` – Open admin panel
-- `/announce <text>` – Broadcast message to all known group chats
+- `/admin` – Open the editable admin panel (settings and broadcast preview)
+- `/announce <text>` – Quick text broadcast to all known group chats
 - `/tracks_close <time>` – Schedule closing track list changes
 - `/tracks_limit <number>` – Per-user track limit (0 = unlimited)
 - `/blacklist_add`, `/blacklist_remove`, `/blacklist_list` – Manage blacklist
+
+Track requests (`/track`, `/mytracks`) work only in private chat with the bot.
+Player controls are available only to the DJ (`ADMIN_ID`).
 
 ## Extending with Contests
 

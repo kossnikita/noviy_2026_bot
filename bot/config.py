@@ -13,6 +13,7 @@ class Config:
     admin_id: int
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
+    event_timezone: str = "UTC"
 
 
 def load_config() -> Config:
@@ -25,4 +26,6 @@ def load_config() -> Config:
         admin_id=admin_id,
         spotify_client_id=get_env("SPOTIFY_CLIENT_ID") or "",
         spotify_client_secret=get_env("SPOTIFY_CLIENT_SECRET") or "",
+        event_timezone=(get_env("EVENT_TIMEZONE") or "UTC").strip()
+        or "UTC",
     )

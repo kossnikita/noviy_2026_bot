@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
-from typing import Dict, Tuple
+from typing import Awaitable, Callable, Dict, Optional, Tuple
 
 logger = logging.getLogger("bot.state_timeouts")
 
@@ -25,6 +26,7 @@ class StateTimeoutRegistry:
         state,
         expected_state: str | None,
         timeout_s: int,
+        on_expire: Optional[Callable[[], Awaitable[None] | None]] = None,
     ) -> None:
         self.cancel(key)
 
@@ -32,8 +34,15 @@ class StateTimeoutRegistry:
             try:
                 await asyncio.sleep(timeout_s)
                 current = await state.get_state()
-                if expected_state is not None and current == expected_state:
+                if expected_state is None or current == expected_state:
                     await state.clear()
+                    if on_expire is not None:
+                        try:
+                            result = on_expire()
+                            if inspect.isawaitable(result):
+                                await result
+                        except Exception:
+                            logger.exception("State timeout callback failed")
             except asyncio.CancelledError:
                 raise
             except Exception:

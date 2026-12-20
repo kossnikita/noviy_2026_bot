@@ -4,6 +4,9 @@ import logging
 
 from aiogram import Bot
 from aiogram.types import BotCommand
+from aiogram.types.bot_command_scope_all_group_chats import (
+    BotCommandScopeAllGroupChats,
+)
 from aiogram.types.bot_command_scope_all_private_chats import (
     BotCommandScopeAllPrivateChats,
 )
@@ -13,7 +16,8 @@ logger = logging.getLogger("bot.commands")
 
 USER_COMMANDS = (
     ("start", "Запуск и меню"),
-    ("menu", "Показать конкурсы"),
+    ("menu", "Показать меню"),
+    ("help", "Что умеет бот"),
     ("track", "Добавить трек в список"),
     ("mytracks", "Мои добавленные треки"),
 )
@@ -39,7 +43,7 @@ def _to_commands(pairs) -> list[BotCommand]:
 
 async def configure_bot_commands(bot: Bot, admin_id: int) -> None:
     user_commands = _to_commands(USER_COMMANDS)
-    admin_commands = _to_commands(ADMIN_COMMANDS)
+    admin_commands = _to_commands(USER_COMMANDS + ADMIN_COMMANDS)
     try:
         await bot.set_my_commands(
             user_commands, scope=BotCommandScopeAllPrivateChats()
@@ -55,5 +59,9 @@ async def configure_bot_commands(bot: Bot, admin_id: int) -> None:
             "Registered menu commands for admin chat: %s",
             ", ".join(f"/{c.command}" for c in admin_commands),
         )
+        await bot.set_my_commands(
+            [], scope=BotCommandScopeAllGroupChats()
+        )
+        logger.info("Cleared group chat menu commands")
     except Exception as e:
         logger.warning("Failed to set bot commands: %s", e)

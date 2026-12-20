@@ -4,8 +4,14 @@ import asyncio
 import logging
 
 from aiogram import Bot
-from aiogram.types import BufferedInputFile
+from aiogram.types import (
+    BufferedInputFile,
+    CopyTextButton,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+)
 
+from bot.ui import btn, esc, kb
 from bot.utils.qr import make_qr_png_bytes
 from bot.utils.telegram_errors import is_permanent_telegram_error
 from core.constants import OutboxJobKind
@@ -70,7 +76,16 @@ async def process_voucher_deliveries(
             sent = await bot.send_photo(
                 chat_id=int(user_id),
                 photo=photo,
-                caption=f"Ваш ваучер: <b>{code}</b>",
+                caption=f"Ваш ваучер: <b>{esc(code)}</b>",
+                reply_markup=kb(
+                    [
+                        btn(
+                            "Скопировать код",
+                            copy_text=code,
+                            style="primary",
+                        )
+                    ]
+                ),
             )
         except Exception as e:
             permanent = is_permanent_telegram_error(e)

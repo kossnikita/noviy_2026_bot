@@ -3,37 +3,92 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.state import default_state
 from aiogram.types import (
     CallbackQuery,
-    InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
 )
 
+from bot.commands import ADMIN_COMMANDS, USER_COMMANDS
 from bot.plugins.loader import registry
+from bot.ui import Card, btn, esc, kb, safe_answer, send_card
 from core.services import BlacklistService, SettingsService, UserService
 
 logger = logging.getLogger("common")
 
+START_ADD_CB = "tracks:menu"
+START_MY_CB = "tracks:my"
+MENU_OPEN_CB = "menu:open"
 
-def build_user_menu_keyboard() -> InlineKeyboardMarkup:
-    buttons = [
-        [InlineKeyboardButton(text=text, callback_data=cb)]
-        for text, cb in registry.user_menu_entries()
+
+def _menu_entries(include_admin: bool) -> list[tuple[str, str]]:
+    entries: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in registry.user_menu_entries():
+        if not entry:
+            continue
+        text, cb = entry
+        if not text or not cb or cb in seen:
+            continue
+        seen.add(cb)
+        entries.append((text, cb))
+    if include_admin:
+        entries.append(("🛠 Админ-панель", "admin:menu"))
+    return entries
+
+
+def build_user_menu_keyboard(
+    *, include_admin: bool = False
+) -> InlineKeyboardMarkup | None:
+    rows = [
+        [btn(text, callback_data=cb)]
+        for text, cb in _menu_entries(include_admin)
     ]
-    if not buttons:
-        buttons = [
-            [
-                InlineKeyboardButton(
-                    text="Пока что пусто...", callback_data="noop"
-                )
-            ]
+    if not rows:
+        return None
+    return kb(*rows)
+
+
+def build_start_keyboard(
+    *, include_admin: bool = False
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            btn(
+                "🎵 Добавить трек",
+                callback_data=START_ADD_CB,
+                style="primary",
+            ),
+            btn("📋 Мои треки", callback_data=START_MY_CB),
         ]
-    return InlineKeyboardMarkup(inline_keyboard=buttons)
+    ]
+    for text, cb in _menu_entries(include_admin=False):
+        if cb == START_ADD_CB:
+            continue
+        rows.append([btn(text, callback_data=cb)])
+    if include_admin:
+        rows.append([btn("🛠 Админ-панель", callback_data="admin:menu")])
+    return kb(*rows)
+
+
+def _help_text(*, include_admin: bool) -> str:
+    lines = [
+        "<b>Что умеет бот</b>",
+        "",
+        "Треки заказываются только в личном чате с ботом.",
+        "",
+    ]
+    for command, description in USER_COMMANDS:
+        lines.append(f"/{command} — {esc(description)}")
+    if include_admin:
+        lines.extend(["", "<b>Команды администратора</b>"])
+        for command, description in ADMIN_COMMANDS:
+            lines.append(f"/{command} — {esc(description)}")
+    return "\n".join(lines)
 
 
 def setup_common_router(
@@ -44,7 +99,7 @@ def setup_common_router(
 ) -> Router:
     router = Router(name="common")
 
-    async def _notify_admin(bot, text: str) -> None:
+    async def _notify_admin(bot: Bot, text: str) -> None:
         try:
             await bot.send_message(admin_id, text)
         except Exception:
@@ -55,6 +110,17 @@ def setup_common_router(
             await asyncio.to_thread(user_repo.touch_activity, user_id)
         except Exception:
             pass
+
+    def _user_tag(user) -> str:
+        if getattr(user, "username", None):
+            return f"@{esc(user.username)}"
+        return esc(str(user.id))
+
+    def _menu_payload(include_admin: bool) -> tuple[str, InlineKeyboardMarkup | None]:
+        keyboard = build_user_menu_keyboard(include_admin=include_admin)
+        if keyboard is None:
+            return "Сейчас доступных разделов нет.", None
+        return "Выберите действие:", keyboard
 
     @router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
     async def on_start(message: Message):
@@ -81,14 +147,14 @@ def setup_common_router(
             )
             return
 
-        full = (u.first_name or "") + (
+        full = ((u.first_name or "") + (
             " " + u.last_name if u.last_name else ""
-        )
+        )).strip()
 
         if result == "blacklisted":
             await _notify_admin(
                 bot,
-                f"Черный список: пользователь @{u.username} ({u.id}) "
+                f"Черный список: пользователь {_user_tag(u)} ({u.id}) "
                 "попытался подключиться.",
             )
             await message.answer("Вам отказано: вы в чёрном списке.")
@@ -104,7 +170,7 @@ def setup_common_router(
                 bot,
                 "Новый пользователь попытался подключиться "
                 "(автодобавление отключено): "
-                f"@{u.username} ({u.id}) {full}",
+                f"{_user_tag(u)} ({u.id}) {esc(full)}",
             )
             await message.answer(
                 "Регистрация новых пользователей временно отключена."
@@ -118,7 +184,8 @@ def setup_common_router(
 
         if result == "registered":
             await _notify_admin(
-                bot, f"Новый пользователь: @{u.username} ({u.id}) {full}"
+                bot,
+                f"Новый пользователь: {_user_tag(u)} ({u.id}) {esc(full)}",
             )
             logger.info(
                 "New user registered: id=%s username=%s", u.id, u.username
@@ -130,30 +197,60 @@ def setup_common_router(
                 u.username,
             )
 
-        await message.answer("Добро пожаловать!")
+        is_admin = int(u.id) == int(admin_id)
+        text = (
+            "Добро пожаловать!\n\n"
+            "Здесь можно заказать треки на вечеринку, следить за своими "
+            "заявками и участвовать в конкурсах.\n\n"
+            "Треки заказываются в этом личном чате.\n"
+            "/track — добавить трек\n"
+            "/mytracks — ваши треки\n"
+            "/help — все команды"
+        )
+        await message.answer(
+            text, reply_markup=build_start_keyboard(include_admin=is_admin)
+        )
         logger.debug("Sent welcome to user_id=%s", u.id)
+
+    @router.message(Command("help"), F.chat.type == ChatType.PRIVATE)
+    async def help_command(message: Message):
+        if message.from_user:
+            await _touch(message.from_user.id)
+        is_admin = bool(
+            message.from_user and int(message.from_user.id) == int(admin_id)
+        )
+        await message.answer(_help_text(include_admin=is_admin))
 
     @router.message(Command("menu"), F.chat.type == ChatType.PRIVATE)
     async def menu(message: Message):
         if message.from_user:
             await _touch(message.from_user.id)
-        await message.answer(
-            "Тут пока пусто.",
-            reply_markup=build_user_menu_keyboard(),
-        )
+        is_admin = int(message.from_user.id) == int(admin_id) if message.from_user else False
+        text, keyboard = _menu_payload(is_admin)
+        await message.answer(text, reply_markup=keyboard)
         logger.debug(
             "Menu requested by user_id=%s",
             getattr(message.from_user, "id", None),
         )
 
-    @router.callback_query(F.data == "noop")
-    async def noop_cb(cb: CallbackQuery):
+    @router.callback_query(F.data.in_({MENU_OPEN_CB, "noop"}))
+    async def menu_open(cb: CallbackQuery, bot: Bot):
         if cb.from_user:
             await _touch(cb.from_user.id)
-        await cb.answer("Но наверное что-то будет", show_alert=False)
-        logger.debug(
-            "No-op callback by user_id=%s", getattr(cb.from_user, "id", None)
+        is_admin = (
+            int(cb.from_user.id) == int(admin_id) if cb.from_user else False
         )
+        text, keyboard = _menu_payload(is_admin)
+        if cb.message:
+            card = Card.from_message(bot, cb.message)
+            if not await card.edit(text, reply_markup=keyboard):
+                await send_card(
+                    bot,
+                    cb.message.chat.id,
+                    text,
+                    reply_markup=keyboard,
+                )
+        await safe_answer(cb)
 
     @router.message(
         StateFilter(default_state),
@@ -163,7 +260,11 @@ def setup_common_router(
     )
     async def fallback_text(message: Message):
         await message.answer(
-            "Не понял сообщение.\n\n" "Команды: /menu, /track, /mytracks"
+            "Не понял сообщение.\n"
+            "Нажмите «Меню» или отправьте /help.",
+            reply_markup=kb(
+                [btn("Меню", callback_data=MENU_OPEN_CB, style="primary")]
+            ),
         )
         logger.debug(
             "Fallback text reply to user_id=%s",
@@ -174,7 +275,12 @@ def setup_common_router(
         StateFilter(default_state), F.chat.type == ChatType.PRIVATE, ~F.text
     )
     async def fallback_other(message: Message):
-        await message.answer("Я понимаю команды. Откройте меню: /menu")
+        await message.answer(
+            "Я понимаю команды и текст. Откройте меню: /menu",
+            reply_markup=kb(
+                [btn("Меню", callback_data=MENU_OPEN_CB, style="primary")]
+            ),
+        )
         logger.debug(
             "Fallback non-text reply to user_id=%s",
             getattr(message.from_user, "id", None),

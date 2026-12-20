@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def fmt_delta(seconds: int) -> str:
@@ -19,38 +20,58 @@ def fmt_delta(seconds: int) -> str:
     return " ".join(parts)
 
 
-def parse_close_time(arg: str, *, now_utc: datetime) -> datetime | None:
+def get_timezone(tz_name: str | None) -> tzinfo:
+    name = (tz_name or "UTC").strip() or "UTC"
+    if name.upper() in {"UTC", "ETC/UTC", "Z"}:
+        return UTC
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return UTC
+
+
+def parse_close_time(
+    arg: str,
+    *,
+    now_utc: datetime,
+    tz_name: str = "UTC",
+) -> datetime | None:
     raw = (arg or "").strip()
     if not raw:
         return None
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=UTC)
+    tz = get_timezone(tz_name)
 
     try:
         iso = raw.replace("Z", "+00:00")
         dt = datetime.fromisoformat(iso)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
+            dt = dt.replace(tzinfo=tz)
         return dt.astimezone(UTC)
     except ValueError:
         pass
 
     try:
-        return datetime.strptime(raw, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+        dt = datetime.strptime(raw, "%Y-%m-%d %H:%M")
+        return dt.replace(tzinfo=tz).astimezone(UTC)
     except ValueError:
         pass
 
     try:
         time_value = datetime.strptime(raw, "%H:%M").time()
+        local_now = now_utc.astimezone(tz)
         candidate = datetime(
-            now_utc.year,
-            now_utc.month,
-            now_utc.day,
+            local_now.year,
+            local_now.month,
+            local_now.day,
             time_value.hour,
             time_value.minute,
-            tzinfo=UTC,
+            tzinfo=tz,
         )
-        if candidate <= now_utc:
+        if candidate.astimezone(UTC) <= now_utc:
             candidate = candidate + timedelta(days=1)
-        return candidate
+        return candidate.astimezone(UTC)
     except ValueError:
         return None
 

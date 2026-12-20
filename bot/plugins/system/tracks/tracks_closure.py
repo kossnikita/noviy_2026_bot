@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 
 from aiogram import Bot
 
+from bot.ui import local_time_html
 from bot.utils.telegram_errors import is_permanent_telegram_error
 from core.context import Services
 from core.constants import OutboxJobKind
@@ -18,11 +18,10 @@ def _get_close_ts(settings) -> int | None:
 
 
 def _announce_text(close_ts: int) -> str:
-    close_dt = datetime.fromtimestamp(close_ts, tz=timezone.utc)
     return (
-        "⚠️ Внимание! Список треков закроется через 15 минут.\n"
+        "⚠️ <b>Внимание!</b> Список треков закроется через 15 минут.\n"
         "После закрытия нельзя добавлять или удалять треки.\n\n"
-        f"Время закрытия (UTC): {close_dt:%Y-%m-%d %H:%M}"
+        f"Время закрытия: {local_time_html(int(close_ts))}"
     )
 
 
