@@ -1,10 +1,15 @@
-import base64
+from __future__ import annotations
+
 import logging
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 import requests
+
+from core.spotify_store import basic_auth_header
+
+_API_BASE = "https://api.spotify.com/v1"
 
 
 @dataclass(frozen=True)
@@ -14,6 +19,27 @@ class SpotifyTrack:
     artist: str
     url: Optional[str]
     duration_ms: int = 0
+
+
+def _track_from_payload(
+    data: dict[str, Any], fallback_id: str | None = None
+) -> SpotifyTrack | None:
+    spotify_id = data.get("id") or fallback_id
+    if not spotify_id:
+        return None
+    artists = data.get("artists") or []
+    artist = ""
+    if artists and isinstance(artists[0], dict):
+        artist = artists[0].get("name") or ""
+    external_urls = data.get("external_urls") or {}
+    url = external_urls.get("spotify") if isinstance(external_urls, dict) else None
+    return SpotifyTrack(
+        spotify_id=str(spotify_id),
+        name=data.get("name") or "",
+        artist=artist,
+        url=url,
+        duration_ms=int(data.get("duration_ms") or 0),
+    )
 
 
 class SpotifyClient:
@@ -33,9 +59,7 @@ class SpotifyClient:
         now = time.time()
         if self._token and now < self._token_exp - 30:
             return self._token
-
-        auth_raw = f"{self.client_id}:{self.client_secret}".encode("utf-8")
-        auth = base64.b64encode(auth_raw).decode("ascii")
+        auth = basic_auth_header(self.client_id, self.client_secret)
         resp = requests.post(
             "https://accounts.spotify.com/api/token",
             headers={"Authorization": f"Basic {auth}"},
@@ -50,73 +74,51 @@ class SpotifyClient:
         return self._token
 
     def _headers(self) -> dict:
-        token = self._get_token()
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {self._get_token()}"}
+
+    def _get(
+        self, path: str, *, params: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        resp = requests.get(
+            f"{_API_BASE}{path}",
+            headers=self._headers(),
+            params=params,
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return resp.json()
 
     @staticmethod
     def parse_spotify_track_id(text: str) -> Optional[str]:
         if not text:
             return None
-        t = text.strip()
-        # URL: https://open.spotify.com/track/<id>?...
-        if "open.spotify.com/track/" in t:
+        value = text.strip()
+        if "open.spotify.com/track/" in value:
             try:
-                part = t.split("open.spotify.com/track/", 1)[1]
+                part = value.split("open.spotify.com/track/", 1)[1]
                 track_id = part.split("?", 1)[0].split("/", 1)[0]
                 return track_id or None
             except Exception:
                 return None
-        # URI: spotify:track:<id>
-        if t.startswith("spotify:track:"):
-            track_id = t.split(":")[-1]
-            return track_id or None
+        if value.startswith("spotify:track:"):
+            return value.split(":")[-1] or None
         return None
 
     def get_track(self, spotify_id: str) -> SpotifyTrack:
-        resp = requests.get(
-            f"https://api.spotify.com/v1/tracks/{spotify_id}",
-            headers=self._headers(),
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        name = data.get("name") or ""
-        artists = data.get("artists") or []
-        artist = (artists[0].get("name") if artists else "") or ""
-        url = None
-        ext = data.get("external_urls") or {}
-        if isinstance(ext, dict):
-            url = ext.get("spotify")
-        return SpotifyTrack(
-            spotify_id=spotify_id, name=name, artist=artist, url=url
-        )
+        data = self._get(f"/tracks/{spotify_id}")
+        track = _track_from_payload(data, fallback_id=spotify_id)
+        if track is None:
+            raise ValueError(f"Invalid Spotify track payload: {spotify_id}")
+        return track
 
     def search_track(self, query: str) -> Optional[SpotifyTrack]:
-        q = (query or "").strip()
-        if not q:
+        value = (query or "").strip()
+        if not value:
             return None
-        resp = requests.get(
-            "https://api.spotify.com/v1/search",
-            headers=self._headers(),
-            params={"type": "track", "limit": 1, "q": q},
-            timeout=15,
+        data = self._get(
+            "/search", params={"type": "track", "limit": 1, "q": value}
         )
-        resp.raise_for_status()
-        data = resp.json()
-        tracks = ((data.get("tracks") or {}).get("items")) or []
-        if not tracks:
+        items = ((data.get("tracks") or {}).get("items")) or []
+        if not items:
             return None
-        t0 = tracks[0]
-        spotify_id = t0.get("id")
-        name = t0.get("name") or ""
-        artists = t0.get("artists") or []
-        artist = (artists[0].get("name") if artists else "") or ""
-        url = None
-        ext = t0.get("external_urls") or {}
-        if isinstance(ext, dict):
-            url = ext.get("spotify")
-        if not spotify_id:
-            return None
-        return SpotifyTrack(
-            spotify_id=spotify_id, name=name, artist=artist, url=url
-        )
+        return _track_from_payload(items[0])

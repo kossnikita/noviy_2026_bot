@@ -5,8 +5,8 @@ from aiogram.enums import ChatType
 from aiogram.methods import SendMessage
 from aiogram.types import Update
 
-from api.db_sa import BlacklistRepo, ChatRepo, SettingsRepo, UserRepo
 from bot.routers.admin import setup_admin_router
+from core.context import build_services
 
 
 def _update_with_message(
@@ -41,16 +41,16 @@ def _update_with_message(
 async def test_toggle_new_users_admin_only(db, bot_and_session, admin_id):
     bot, session = bot_and_session
 
-    users = UserRepo(db)
-    chats = ChatRepo(db)
-    settings = SettingsRepo(db)
-    blacklist = BlacklistRepo(db)
+    services = build_services(db)
+    users = services.users
+    chats = services.chats
+    settings = services.settings
+    blacklist = services.blacklist
 
     router = setup_admin_router(users, chats, admin_id, blacklist, settings)
     dp = Dispatcher()
     dp.include_router(router)
 
-    # Non-admin should be ignored
     upd = _update_with_message(
         update_id=10,
         chat_id=500,
@@ -64,7 +64,6 @@ async def test_toggle_new_users_admin_only(db, bot_and_session, admin_id):
         for r in session.requests
     )
 
-    # Admin should toggle and receive a reply
     upd2 = _update_with_message(
         update_id=11,
         chat_id=501,
@@ -79,5 +78,49 @@ async def test_toggle_new_users_admin_only(db, bot_and_session, admin_id):
         isinstance(r.method, SendMessage)
         and r.method.chat_id == 501
         and "Автодобавление" in (r.method.text or "")
+        for r in session.requests
+    )
+
+
+@pytest.mark.asyncio
+async def test_blacklist_add_marks_users_atomically(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+
+    services = build_services(db)
+    users = services.users
+    chats = services.chats
+    settings = services.settings
+    blacklist = services.blacklist
+
+    users.create_user(
+        user_id=42,
+        username="BadGuy",
+        first_name="Bad",
+        last_name=None,
+        is_admin=False,
+        is_blacklisted=False,
+    )
+
+    router = setup_admin_router(users, chats, admin_id, blacklist, settings)
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    upd = _update_with_message(
+        update_id=12,
+        chat_id=502,
+        user_id=admin_id,
+        text="/blacklist_add @badguy note",
+        chat_type=ChatType.PRIVATE.value,
+    )
+    await dp.feed_update(bot, upd)
+
+    assert blacklist.matches("badguy") is True
+    assert users.get(42).is_blacklisted is True
+    assert any(
+        isinstance(r.method, SendMessage)
+        and r.method.chat_id == 502
+        and "Обновлено записей пользователей: 1" in (r.method.text or "")
         for r in session.requests
     )

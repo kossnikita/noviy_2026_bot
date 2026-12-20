@@ -1,14 +1,15 @@
+import asyncio
 import logging
 from typing import Callable, Any, Dict
 
 from aiogram.types import Message, CallbackQuery
 from aiogram import BaseMiddleware
 
-from bot.api_repos import UserRepo
+from core.services import UserService
 
 
 class ActivityMiddleware(BaseMiddleware):
-    def __init__(self, user_repo: UserRepo):
+    def __init__(self, user_repo: UserService):
         super().__init__()
         self.user_repo = user_repo
         self._log = logging.getLogger(self.__class__.__name__)
@@ -29,10 +30,9 @@ class ActivityMiddleware(BaseMiddleware):
                     user_id = event.from_user.id
 
             if user_id is not None:
-                self.user_repo.touch_activity(user_id)
+                await asyncio.to_thread(self.user_repo.touch_activity, user_id)
                 self._log.debug("Activity touched via middleware for user_id=%s", user_id)
         except Exception:
-            # Avoid breaking handler chain on DB errors
             pass
 
         return await handler(event, data)

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Party contests Telegram bot with a FastAPI backend. The API owns the database and all business data; the bot communicates with it exclusively over HTTP. The API also serves an OBS overlay and a WebSocket-controlled Spotify player.
+Party contests Telegram bot with a FastAPI backend. A single Python process (`core/runtime.py`, entrypoint `python -m core.runtime`) runs uvicorn (FastAPI), aiogram polling and schedulers in one event loop. The bot accesses the database directly through the shared `core/` services; the HTTP API is kept for the OBS overlay, Spotify OAuth and external clients. The API also serves the OBS overlay and a WebSocket-controlled Spotify player. Nginx runs as a separate process in the same container.
 
 ## Tech Stack
 
@@ -15,15 +15,20 @@ Party contests Telegram bot with a FastAPI backend. The API owns the database an
 
 ## Repository Layout
 
-- `api/` – FastAPI application. Entrypoint: `api/main.py` (`create_app()` in `api/app.py`). Routers: `api/app.py`, `api/photos.py`, `api/slot.py`, `api/vouchers.py`, `api/voucher_messages.py`, `api/spotify_oauth.py`, `api/spotify_playlist.py`. DB layer: `api/db.py`, `api/db_sa.py`.
-- `api/alembic/` – Alembic migrations; `api/db.py::init_db()` runs `upgrade head` automatically.
+- `core/` – shared database/services layer:
+  - `core/models.py`, `core/db.py` (engine, transactions, keyed locks), `core/constants.py`, `core/errors.py`, `core/security.py`, `core/env.py`, `core/logging_config.py`.
+  - `core/services/` – domain services split by aggregate: `users.py`, `chats.py`, `blacklist.py`, `settings.py`, `tracks.py`, `outbox.py`, `vouchers.py`, `voucher_messages.py`, `photos.py`, `prizes.py`, plus shared `common.py`. `core/services/__init__.py` is the public facade.
+  - `core/player/` – shared player package: `state.py` (playback state), `broadcast.py` (WebSocket queue/clients), `spotify.py` (serialized Spotify sync/actions), `service.py` (`PlayerService`), `compat.py` (debug/test accessors).
+  - `core/bootstrap.py`, `core/startup.py`, `core/migrations.py`, `core/context.py` (`Services` container + wiring), `core/repos.py` (legacy repo compatibility), `core/spotify_store.py`, `core/spotify_playlist.py`, and the composition root `core/runtime.py`.
+- `api/` – FastAPI application. Entrypoint: `api/main.py` (API-only standalone); `create_app()` in `api/app.py` (accepts ready `db`, `services`, `player` or creates defaults). Cross-cutting layers: `api/deps.py` (FastAPI dependencies), `api/auth.py`, `api/errors.py`, `api/lifespan.py`, `api/schemas.py`. Route modules: `api/users.py`, `api/chats.py`, `api/blacklist.py`, `api/settings.py`, `api/tracks.py`, `api/player.py`, `api/ws_player.py`, `api/health.py`, `api/photos.py`, `api/slot.py`, `api/vouchers.py`, `api/voucher_messages.py`, `api/spotify_oauth.py`; `api/spotify_playlist.py` is a compatibility re-export. DB compatibility facade: `api/db.py`, `api/db_sa.py`.
+- `api/alembic/` – Alembic migrations; startup runs `upgrade head` with a migration lock (Postgres advisory lock / SQLite file lock) and bootstrap once.
 - `api/overlay/` – OBS overlay sources, build tooling and Vitest tests. Build output is `dist/overlay.html`.
-- `bot/` – aiogram bot. Entrypoint: `bot/main.py`. HTTP API client: `bot/api_repos.py`. Routers, middlewares, schedulers and integrations live in subpackages.
-- `bot/plugins/contests/` – contest plugins; `bot/plugins/system/` – non-contest features (photos, player, tracks).
-- `tests/` – pytest suite split into `tests/api/` and `tests/bot/`. Shared fixture `db` creates an in-memory SQLite database.
+- `bot/` – aiogram bot. Entrypoint: `bot/main.py` (standalone bot) / `bot/app.py` factories; `bot/commands.py`, `bot/tasks.py`, `bot/config.py`, `bot/state_timeouts.py`. `bot/context.py` holds `BotContext` with core services. Routers, middlewares, schedulers, integrations and `bot/utils/` live in subpackages.
+- `bot/plugins/contests/` – contest plugins; `bot/plugins/system/` – non-contest features (photos, player, tracks). Tracks plugin is split into `plugin.py`, `user_handlers.py`, `admin_handlers.py`, `ui.py`, `states.py`, `access.py`, schedulers; admin bot router is a package (`bot/routers/admin/`).
+- `tests/` – pytest suite split into `tests/api/`, `tests/bot/`, and `tests/core/`. Shared fixture `db` creates an in-memory SQLite database.
 - `scripts/export_openapi.py` – exports the FastAPI OpenAPI schema.
 - `openapi.json` – tracked schema artifact; `tests/api/test_openapi_sync.py` fails if it is stale.
-- `compose.yaml`, `api/Dockerfile`, `bot/Dockerfile` – Docker setup. Both images build from the repository root context because they share `pyproject.toml` and `uv.lock`.
+- `Dockerfile`, `docker-entrypoint.sh`, `compose.yaml` – Docker setup. One application image contains `api/`, `bot/`, `core/`, overlay and nginx; Compose runs one `app` service plus `postgres`.
 
 ## Common Commands
 
@@ -38,8 +43,9 @@ uv run pytest -q
 uv run python scripts/export_openapi.py --out openapi.json
 
 # Run services locally
-uv run python -m api.main
-uv run python -m bot.main
+uv run python -m core.runtime   # API + bot + migrations in one process
+uv run python -m api.main       # API only
+uv run python -m bot.main       # bot only
 
 # Overlay
 cd api/overlay
@@ -48,8 +54,8 @@ npm test
 npm run build
 
 # Docker (context must be repository root)
-docker build -f api/Dockerfile .
-docker build -f bot/Dockerfile .
+docker build -f Dockerfile .
+docker compose up -d --build
 ```
 
 ## Dependencies and Lockfile
@@ -69,34 +75,36 @@ uv add --group dev <package>
 uv lock
 ```
 
-Do not move service dependencies into `[project].dependencies`: Docker builds use `uv sync --locked --only-group api|bot`, which installs only the selected group. Keep the `api` and `bot` groups isolated so each image stays minimal.
+Do not move service dependencies into `[project].dependencies`: Docker builds use `uv sync --locked --no-default-groups --group api --group bot`, which installs both runtime groups into the single image. Keep the `api` and `bot` groups isolated so standalone installations remain minimal.
 
-Docker images use uv only in builder stages; the final images contain only `/app/.venv` (no uv). The overlay build uses `npm ci` with `package-lock.json`; `api/overlay/.npmrc` sets `legacy-peer-deps=true` because sass 2 conflicts with Vite's declared peer range.
+Docker images use uv only in builder stages; the final image contains only `/app/.venv` (no uv). The overlay build uses `npm ci` with `package-lock.json`; `api/overlay/.npmrc` sets `legacy-peer-deps=true` because sass 2 conflicts with Vite's declared peer range.
 
 ## Runtime Configuration
 
 Copy `.env.example` to `.env` and fill values. Main variables:
 
-- `BOT_TOKEN`, `ADMIN_ID` – Telegram bot token and admin Telegram user ID.
-- `BOT_API_TOKEN` – shared API token; API requests use `Authorization: Bearer <token>` or `X-API-Token: <token>`. WebSocket `/ws/player` also accepts `?token=<token>`.
-- `DB_PATH`, `DATABASE_URL` – SQLite path or PostgreSQL URL (`postgresql+psycopg://...`).
-- `API_BASE_URL` – API address used by the bot (default `http://127.0.0.1:8080`; Compose sets `http://api:8080`).
-- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` – optional Spotify integration.
+- `BOT_TOKEN`, `ADMIN_ID` – Telegram bot token and admin Telegram user ID (validated by `core.runtime`).
+- `BOT_API_TOKEN` – shared token for the external HTTP API/overlay/WebSocket; API requests use `Authorization: Bearer <token>` or `X-API-Token: <token>`. The bot does not use it.
+- `DB_PATH`, `DATABASE_URL` – SQLite path or PostgreSQL URL (`postgresql+psycopg://...`). Compose uses PostgreSQL.
+- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI` – optional Spotify integration.
+- `DATA_DIR`, `PHOTOS_DIR` – optional data/photos directories (defaults `/app/data`, `/app/data/img`; shared volume `/app/data`).
 
 API auth middleware protects endpoints except documented public routes (for example `/health`). Never commit `.env` or secrets.
 
 ## Architecture Notes
 
-- The bot must not access the database directly; use `bot/api_repos.py` and the HTTP API.
-- API models/repositories live in `api/db_sa.py`. Schema changes require a new Alembic revision under `api/alembic/versions/` and, when API routes/schemas change, regenerated `openapi.json`.
+- Bot handlers, plugins and schedulers use core services through `BotContext` (`bot/context.py`) and wrap blocking DB/network calls in `asyncio.to_thread`. Do not add HTTP calls from bot code to the internal API.
+- All multi-step mutations go through core services in transactions with DB constraints and keyed locks (`Db.run_tx`, `app_locks`); for SQLite WAL/foreign_keys/busy_timeout are enabled. External API routes are thin `Depends`-injected wrappers over the same services.
+- Async Telegram effects use the durable outbox (`delivery_jobs`) with leases; voucher DM delivery, message cleanup and tracks-close announcements are claimed and retried idempotently.
+- API models plus legacy repo re-exports live in `api/db_sa.py`/`core/models.py`. Schema changes require a new Alembic revision under `api/alembic/versions/` and, when API routes/schemas change, regenerated `openapi.json`.
+- `PlayerService` (`core/player/service.py`) is shared by FastAPI WebSocket/HTTP and the bot. State changes are protected by a short asyncio lock; state snapshots are broadcast through a single ordered queue with monotonic versions; Spotify operations are serialized under a sync lock and reload playlists via `asyncio.to_thread`. Supports both async (httpx) and sync (legacy/test) Spotify clients via `SpotifyCoordinator._call`.
 - Contest plugins are auto-discovered by `bot/plugins/loader.py` from `bot/plugins/contests/<plugin>/plugin.py`, which must export a `Plugin` class implementing `ContestPlugin` (`bot/plugins/interfaces.py`): `name`, `slug`, `register_user`, `register_admin`, `user_menu_button`, `admin_menu_button`. Callback data must use the `<slug>:` prefix.
-- System plugins live under `bot/plugins/system/<plugin>/plugin.py` and export `Plugin` implementing `SystemPlugin`. Optional hooks: `register_group(router)` and `start(bot)` returning a background `asyncio.Task`.
+- System plugins live under `bot/plugins/system/<plugin>/plugin.py` and export `Plugin` implementing `SystemPlugin`; they may accept `BotContext` in `__init__`. Optional hooks: `register_group(router)` and `start(bot)` returning a background `asyncio.Task`.
 - Existing Python modules commonly start with `from __future__ import annotations`; preserve surrounding style and conventions.
 
 ## Testing Notes
 
 - Run `uv run pytest -q` before finishing changes.
 - `tests/api/test_openapi_sync.py` compares a canonical fingerprint of `openapi.json` with `create_app().openapi()`; regenerate the file if it fails after intentional API changes.
-- Tests use an injected in-memory DB fixture and fakes; avoid requiring real Telegram, Spotify or network access.
-- One timing-sensitive test in `tests/bot/test_vouchers_sync.py` has been observed to flake; rerun before treating a failure as a regression.
+- Tests use injected in-memory SQLite fixtures and fakes; avoid requiring real Telegram, Spotify or network access. Concurrency tests use temporary file-backed SQLite databases.
 - No linter or type checker is configured. For overlay changes, run `npm test` and `npm run build` in `api/overlay/`.

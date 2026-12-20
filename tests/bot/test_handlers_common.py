@@ -5,11 +5,11 @@ from aiogram.enums import ChatType
 from aiogram.methods import SendMessage
 from aiogram.types import Update
 
-from api.db_sa import BlacklistRepo, SettingsRepo, UserRepo
 from bot.middlewares.registration_required import (
     RegistrationRequiredMiddleware,
 )
 from bot.routers.common import setup_common_router
+from core.context import build_services
 
 
 def _update_with_message(
@@ -46,9 +46,10 @@ async def test_start_registers_new_user_when_allowed(
 ):
     bot, session = bot_and_session
 
-    users = UserRepo(db)
-    settings = SettingsRepo(db)
-    blacklist = BlacklistRepo(db)
+    services = build_services(db)
+    users = services.users
+    settings = services.settings
+    blacklist = services.blacklist
 
     router = setup_common_router(users, admin_id, settings, blacklist)
     dp = Dispatcher()
@@ -67,7 +68,6 @@ async def test_start_registers_new_user_when_allowed(
     await dp.feed_update(bot, upd)
 
     assert users.exists(200) is True
-    # Should send welcome to user; admin notification may also be present.
     assert any(
         isinstance(r.method, SendMessage)
         and r.method.chat_id == 100
@@ -82,9 +82,10 @@ async def test_start_rejects_new_user_when_disabled(
 ):
     bot, session = bot_and_session
 
-    users = UserRepo(db)
-    settings = SettingsRepo(db)
-    blacklist = BlacklistRepo(db)
+    services = build_services(db)
+    users = services.users
+    settings = services.settings
+    blacklist = services.blacklist
 
     settings.set("allow_new_users", "0")
 
@@ -117,9 +118,10 @@ async def test_start_rejects_new_user_when_disabled(
 async def test_start_blocks_blacklisted_user(db, bot_and_session, admin_id):
     bot, session = bot_and_session
 
-    users = UserRepo(db)
-    settings = SettingsRepo(db)
-    blacklist = BlacklistRepo(db)
+    services = build_services(db)
+    users = services.users
+    settings = services.settings
+    blacklist = services.blacklist
 
     blacklist.add("@badguy")
 
@@ -152,9 +154,10 @@ async def test_start_blocks_blacklisted_user(db, bot_and_session, admin_id):
 async def test_menu_requires_registration(db, bot_and_session, admin_id):
     bot, session = bot_and_session
 
-    users = UserRepo(db)
-    settings = SettingsRepo(db)
-    blacklist = BlacklistRepo(db)
+    services = build_services(db)
+    users = services.users
+    settings = services.settings
+    blacklist = services.blacklist
 
     router = setup_common_router(users, admin_id, settings, blacklist)
     dp = Dispatcher()

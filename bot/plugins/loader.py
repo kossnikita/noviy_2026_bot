@@ -1,12 +1,41 @@
-import importlib
-import pkgutil
-import logging
+from __future__ import annotations
+
 import asyncio
-from typing import List
+import importlib
+import inspect
+import logging
+import pkgutil
+from typing import Any, Iterator, List
 
 from aiogram import Bot, Router
 
 from .interfaces import ContestPlugin, SystemPlugin
+
+
+def _instantiate_plugin(plugin_cls: Any, ctx: Any) -> Any:
+    if ctx is not None:
+        try:
+            signature = inspect.signature(plugin_cls)
+            params = [
+                param
+                for param in signature.parameters.values()
+                if param.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    inspect.Parameter.KEYWORD_ONLY,
+                )
+            ]
+            if params:
+                return plugin_cls(ctx)
+        except (TypeError, ValueError):
+            pass
+    try:
+        return plugin_cls()
+    except TypeError:
+        if ctx is None:
+            raise
+        return plugin_cls(ctx)
 
 
 class PluginRegistry:
@@ -15,63 +44,58 @@ class PluginRegistry:
         self.system_plugins: List[SystemPlugin] = []
         self._log = logging.getLogger(self.__class__.__name__)
 
-    def load_contest_plugins(self) -> None:
-        base_pkg = 'bot.plugins.contests'
+    def _iter_plugin_classes(self, base_pkg: str) -> Iterator[type]:
         try:
             pkg = importlib.import_module(base_pkg)
         except ModuleNotFoundError:
-            self._log.info("No contests package found: %s", base_pkg)
+            self._log.info("No plugin package found: %s", base_pkg)
             return
-
-        for finder, name, ispkg in pkgutil.iter_modules(pkg.__path__, prefix=f"{base_pkg}."):
-            # Expect a module with submodule 'plugin' exporting 'Plugin'
-            plugin_module_name = f"{name}.plugin"
+        for _finder, name, _ispkg in pkgutil.iter_modules(
+            pkg.__path__, prefix=f"{base_pkg}."
+        ):
+            module_name = f"{name}.plugin"
             try:
-                mod = importlib.import_module(plugin_module_name)
+                module = importlib.import_module(module_name)
             except ModuleNotFoundError:
-                self._log.warning("Contest plugin module not found: %s", plugin_module_name)
+                self._log.warning(
+                    "Plugin module not found: %s", module_name
+                )
                 continue
-            if not hasattr(mod, 'Plugin'):
-                self._log.warning("Plugin class not found in module: %s", plugin_module_name)
+            plugin_cls = getattr(module, "Plugin", None)
+            if plugin_cls is None:
+                self._log.warning(
+                    "Plugin class not found in module: %s", module_name
+                )
                 continue
-            plugin = getattr(mod, 'Plugin')
-            instance: ContestPlugin = plugin()
-            self.plugins.append(instance)
+            yield plugin_cls
+
+    def _load_package(self, base_pkg: str, ctx: Any) -> list[Any]:
+        loaded: list[Any] = []
+        for plugin_cls in self._iter_plugin_classes(base_pkg):
+            instance = _instantiate_plugin(plugin_cls, ctx)
+            loaded.append(instance)
             self._log.info(
-                "Loaded contest plugin: %s (%s)",
-                getattr(instance, 'name', 'unknown'),
-                getattr(instance, 'slug', 'n/a'),
+                "Loaded plugin: %s (%s)",
+                getattr(instance, "name", "unknown"),
+                getattr(instance, "slug", "n/a"),
             )
+        return loaded
 
-    def load_system_plugins(self) -> None:
-        base_pkg = 'bot.plugins.system'
-        try:
-            pkg = importlib.import_module(base_pkg)
-        except ModuleNotFoundError:
-            self._log.info("No system plugins package found: %s", base_pkg)
-            return
+    def load_contest_plugins(self, ctx: Any = None) -> None:
+        self.plugins.extend(
+            self._load_package("bot.plugins.contests", ctx)
+        )
 
-        for finder, name, ispkg in pkgutil.iter_modules(pkg.__path__, prefix=f"{base_pkg}."):
-            plugin_module_name = f"{name}.plugin"
-            try:
-                mod = importlib.import_module(plugin_module_name)
-            except ModuleNotFoundError:
-                self._log.warning("System plugin module not found: %s", plugin_module_name)
-                continue
-            if not hasattr(mod, 'Plugin'):
-                self._log.warning("Plugin class not found in module: %s", plugin_module_name)
-                continue
-            plugin = getattr(mod, 'Plugin')
-            instance: SystemPlugin = plugin()
-            self.system_plugins.append(instance)
-            self._log.info(
-                "Loaded system plugin: %s",
-                getattr(instance, 'name', 'unknown'),
-            )
+    def load_system_plugins(self, ctx: Any = None) -> None:
+        self.system_plugins.extend(
+            self._load_package("bot.plugins.system", ctx)
+        )
 
-    def load_all_plugins(self) -> None:
-        self.load_contest_plugins()
-        self.load_system_plugins()
+    def load_all_plugins(self, ctx: Any = None) -> None:
+        self.plugins.clear()
+        self.system_plugins.clear()
+        self.load_contest_plugins(ctx)
+        self.load_system_plugins(ctx)
 
     def register_all(
         self,
@@ -79,65 +103,61 @@ class PluginRegistry:
         admin_router: Router,
         group_router: Router | None = None,
     ) -> None:
-        for p in self.plugins:
-            p.register_user(user_router)
-            p.register_admin(admin_router)
+        for plugin in self.plugins:
+            plugin.register_user(user_router)
+            plugin.register_admin(admin_router)
 
-        for p in self.system_plugins:
-            p.register_user(user_router)
-            p.register_admin(admin_router)
-
+        for plugin in self.system_plugins:
+            plugin.register_user(user_router)
+            plugin.register_admin(admin_router)
             if group_router is not None:
-                reg_group = getattr(p, "register_group", None)
-                if callable(reg_group):
+                register_group = getattr(plugin, "register_group", None)
+                if callable(register_group):
                     try:
-                        reg_group(group_router)
-                        self._log.info(
-                            "Registered system plugin into group router: %s",
-                            getattr(p, "name", "unknown"),
-                        )
+                        register_group(group_router)
                     except Exception:
                         self._log.exception(
                             "Failed to register system plugin into group router: %s",
-                            getattr(p, "name", "unknown"),
+                            getattr(plugin, "name", "unknown"),
                         )
 
-    def start_system_background_tasks(self, bot: Bot) -> list[asyncio.Task[None]]:
+    def start_system_background_tasks(
+        self, bot: Bot
+    ) -> list[asyncio.Task[None]]:
         tasks: list[asyncio.Task[None]] = []
-        for p in self.system_plugins:
-            start = getattr(p, "start", None)
-            if callable(start):
-                try:
-                    t = start(bot)
-                except Exception:
-                    continue
-                if isinstance(t, asyncio.Task):
-                    tasks.append(t)
+        for plugin in self.system_plugins:
+            start = getattr(plugin, "start", None)
+            if not callable(start):
+                continue
+            try:
+                task = start(bot)
+            except Exception:
+                continue
+            if isinstance(task, asyncio.Task):
+                tasks.append(task)
         return tasks
 
     def user_menu_entries(self):
-        for p in self.plugins:
-            yield p.user_menu_button()
-
-        for p in self.system_plugins:
-            btn = getattr(p, "user_menu_button", None)
-            if callable(btn):
-                v = btn()
-                if v:
-                    yield v
+        for plugin in self.plugins:
+            yield plugin.user_menu_button()
+        for plugin in self.system_plugins:
+            button = getattr(plugin, "user_menu_button", None)
+            if callable(button):
+                value = button()
+                if value:
+                    yield value
 
     def admin_menu_entries(self):
-        for p in self.plugins:
-            btn = p.admin_menu_button()
-            if btn:
-                yield btn
-
-        for p in self.system_plugins:
-            btn = getattr(p, "admin_menu_button", None)
-            if callable(btn):
-                v = btn()
-                if v:
-                    yield v
+        for plugin in self.plugins:
+            button = plugin.admin_menu_button()
+            if button:
+                yield button
+        for plugin in self.system_plugins:
+            button = getattr(plugin, "admin_menu_button", None)
+            if callable(button):
+                value = button()
+                if value:
+                    yield value
 
 
 registry = PluginRegistry()

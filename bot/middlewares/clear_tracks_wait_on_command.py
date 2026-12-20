@@ -5,7 +5,7 @@ from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject
 
-from bot.plugins.system.tracks.plugin import _TrackStates
+from bot.plugins.system.tracks.states import TrackStates as _TrackStates
 
 
 class ClearTracksWaitOnCommandMiddleware(BaseMiddleware):

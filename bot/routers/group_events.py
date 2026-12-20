@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from aiogram import Router, F
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -5,10 +6,10 @@ from aiogram.types import Message
 from aiogram.types import ChatMemberUpdated
 from aiogram.enums import ChatType
 
-from bot.api_repos import ChatRepo, UserRepo
+from core.services import ChatService, UserService
 
 
-def setup_group_router(chat_repo: ChatRepo, user_repo: UserRepo) -> Router:
+def setup_group_router(chat_repo: ChatService, user_repo: UserService) -> Router:
     router = Router(name="group")
     logger = logging.getLogger("group")
     logger.info("Group router initialized")
@@ -17,7 +18,8 @@ def setup_group_router(chat_repo: ChatRepo, user_repo: UserRepo) -> Router:
     async def on_chat_member(update: ChatMemberUpdated):
         chat = update.chat
         if chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
-            chat_repo.upsert_chat(
+            await asyncio.to_thread(
+                chat_repo.upsert_chat,
                 chat.id,
                 str(chat.type),
                 chat.title,
@@ -31,7 +33,8 @@ def setup_group_router(chat_repo: ChatRepo, user_repo: UserRepo) -> Router:
     @router.message(F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
     async def on_group_message(msg: Message):
         chat = msg.chat
-        chat_repo.upsert_chat(
+        await asyncio.to_thread(
+            chat_repo.upsert_chat,
             chat.id,
             str(chat.type),
             chat.title,
@@ -45,14 +48,14 @@ def setup_group_router(chat_repo: ChatRepo, user_repo: UserRepo) -> Router:
             bool(getattr(msg, "text", None)),
             bool(getattr(msg, "photo", None)),
         )
-        # Record user activity when users post in groups
         if msg.from_user:
             try:
-                user_repo.touch_activity(msg.from_user.id)
+                await asyncio.to_thread(
+                    user_repo.touch_activity, msg.from_user.id
+                )
             except Exception:
                 pass
 
-        # Do not consume the update: allow plugins (e.g., photo saver) to handle it.
         raise SkipHandler()
 
     return router

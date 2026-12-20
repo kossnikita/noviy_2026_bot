@@ -1,28 +1,22 @@
-"""
-Middleware to handle network errors gracefully.
-Retries on TelegramNetworkError instead of crashing.
-"""
+from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Dict, Awaitable
+from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware
 from aiogram.exceptions import TelegramNetworkError
-from aiogram.types import Update
+from aiogram.types import TelegramObject
 
 logger = logging.getLogger(__name__)
 
 
 class NetworkErrorMiddleware(BaseMiddleware):
-    """
-    Handles TelegramNetworkError by logging them without crashing.
-    These errors are expected during network disruptions and should be retried by aiogram.
-    """
+    """Logs expected Telegram network errors so aiogram can retry."""
 
     async def __call__(
         self,
-        handler: Callable[[Update, Dict[str, Any]], Awaitable[Any]],
-        event: Update,
+        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
         try:
@@ -31,11 +25,7 @@ class NetworkErrorMiddleware(BaseMiddleware):
             logger.warning(
                 "Network error processing update %s: %s. "
                 "This is expected during network issues. Aiogram will retry.",
-                event.update_id,
+                getattr(event, "update_id", None),
                 e,
             )
-            # Don't re-raise - let aiogram handle retries
             return None
-        except Exception:
-            # Re-raise other exceptions
-            raise

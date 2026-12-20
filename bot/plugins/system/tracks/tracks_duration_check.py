@@ -6,15 +6,11 @@ Notifies users whose tracks were removed.
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
 
 from aiogram import Bot
 
-from bot.api_repos import SpotifyTracksRepo
 from bot.integrations.spotify_client import SpotifyClient
-
-if TYPE_CHECKING:
-    pass
+from core.services import TracksService
 
 _LOG = logging.getLogger("tracks_duration_check")
 
@@ -32,18 +28,12 @@ def _format_duration(ms: int) -> str:
 
 async def run_tracks_duration_check_scheduler(
     bot: Bot,
-    tracks_repo: SpotifyTracksRepo,
+    tracks_repo: TracksService,
     spotify: SpotifyClient,
     *,
     poll_seconds: float = 3600.0,  # 1 hour
 ) -> None:
-    """Check track durations and remove tracks that exceed the limit.
-
-    Runs every hour (by default).
-    For each track that is too long:
-    - Deletes it from the database
-    - Sends a notification to the user who added it
-    """
+    """Check track durations and remove tracks that exceed the limit."""
 
     _LOG.info(
         "Tracks duration check scheduler started (interval=%.0fs, max_duration=%sms)",
@@ -64,7 +54,7 @@ async def run_tracks_duration_check_scheduler(
 
 async def _check_track_durations(
     bot: Bot,
-    tracks_repo: SpotifyTracksRepo,
+    tracks_repo: TracksService,
     spotify: SpotifyClient,
 ) -> None:
     """Single pass: check all tracks and remove those that are too long."""
@@ -73,7 +63,6 @@ async def _check_track_durations(
         _LOG.debug("Spotify not configured, skipping duration check")
         return
 
-    # Get all tracks from the database
     try:
         all_tracks = await asyncio.to_thread(tracks_repo.list_all)
     except Exception as e:
@@ -89,16 +78,15 @@ async def _check_track_durations(
     removed_count = 0
     for track_record in all_tracks:
         try:
-            track_id = track_record.get("id")
-            spotify_id = track_record.get("spotify_id")
-            track_name = track_record.get("name") or "Unknown"
-            track_artist = track_record.get("artist") or "Unknown"
-            added_by = track_record.get("added_by")
+            track_id = int(track_record.id)
+            spotify_id = track_record.spotify_id
+            track_name = track_record.name or "Unknown"
+            track_artist = track_record.artist or "Unknown"
+            added_by = int(track_record.added_by)
 
             if not spotify_id or not track_id or not added_by:
                 continue
 
-            # Get track info from Spotify to check duration
             try:
                 spotify_track = await asyncio.to_thread(
                     spotify.get_track, spotify_id
@@ -123,11 +111,9 @@ async def _check_track_durations(
                     added_by,
                 )
 
-                # Delete the track
                 try:
-                    await asyncio.to_thread(tracks_repo.delete_by_id, track_id)
-                    _LOG.info(
-                        "Deleted track id=%s spotify_id=%s",
+                    deleted = await asyncio.to_thread(
+                        tracks_repo.delete_track_by_id,
                         track_id,
                         spotify_id,
                     )
@@ -136,8 +122,14 @@ async def _check_track_durations(
                         "Failed to delete track id=%s: %s", track_id, e
                     )
                     continue
+                if not deleted:
+                    continue
+                _LOG.info(
+                    "Deleted track id=%s spotify_id=%s",
+                    track_id,
+                    spotify_id,
+                )
 
-                # Notify the user
                 max_duration_str = _format_duration(MAX_TRACK_DURATION_MS)
                 track_duration_str = _format_duration(duration_ms)
 

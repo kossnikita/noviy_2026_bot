@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Iterable, Optional
+
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from core.constants import SettingKey
+from core.db import Db
+from core.errors import ServiceError
+from core.models import Blacklist, User
+from core.services.common import normalize_username, setting_value, utcnow
+from core.sqlutil import insert_and_return_scalar, insert_on_conflict_do_nothing
+
+logger = logging.getLogger("core.services.users")
+
+# ---------------------------------------------------------------------------
+# Users
+# ---------------------------------------------------------------------------
+
+
+class UserService:
+    def __init__(self, db: Db):
+        self.db = db
+
+    def register_user(
+        self,
+        user_id: int,
+        username: Optional[str],
+        first_name: Optional[str],
+        last_name: Optional[str],
+        *,
+        is_admin: bool = False,
+    ) -> str:
+        """Atomically register or refresh a user.
+
+        Returns one of: ``registered``, ``exists``, ``blacklisted``, ``closed``.
+        """
+        norm = normalize_username(username)
+        keys = [f"user:{int(user_id)}"]
+        if norm:
+            keys.append(f"username:{norm}")
+
+        def _impl(s: Session) -> str:
+            existing = s.get(User, int(user_id))
+            if existing is not None:
+                existing.username = username
+                existing.first_name = first_name
+                existing.last_name = last_name
+                existing.last_active = utcnow()
+                return "exists"
+
+            if norm and s.get(Blacklist, norm) is not None:
+                row = insert_on_conflict_do_nothing(
+                    s,
+                    User,
+                    {
+                        "id": int(user_id),
+                        "username": username,
+                        "first_name": first_name,
+                        "last_name": last_name,
+                        "is_admin": False,
+                        "is_blacklisted": True,
+                        "last_active": utcnow(),
+                    },
+                    index_elements=["id"],
+                    returning=User.id,
+                ).scalar_one_or_none()
+                if row is None:
+                    return "exists"
+                return "blacklisted"
+
+            allow = (setting_value(s, SettingKey.ALLOW_NEW_USERS, "1") or "1") == "1"
+            if not allow:
+                return "closed"
+
+            row = insert_on_conflict_do_nothing(
+                s,
+                User,
+                {
+                    "id": int(user_id),
+                    "username": username,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "is_admin": bool(is_admin),
+                    "is_blacklisted": False,
+                    "last_active": utcnow(),
+                },
+                index_elements=["id"],
+                returning=User.id,
+            ).scalar_one_or_none()
+            if row is None:
+                return "exists"
+            return "registered"
+
+        result = self.db.run_tx(_impl, keys=keys, retries=4)
+        logger.info(
+            "register_user id=%s username=%s result=%s",
+            user_id,
+            username,
+            result,
+        )
+        return result
+
+    def upsert_user(
+        self,
+        user_id: int,
+        username: Optional[str],
+        first: Optional[str],
+        last: Optional[str],
+        is_admin: bool,
+        is_blacklisted: bool = False,
+    ) -> None:
+        """Legacy profile upsert: never overwrites flags for existing users."""
+
+        def _impl(s: Session) -> None:
+            u = s.get(User, int(user_id))
+            if u is None:
+                s.add(
+                    User(
+                        id=int(user_id),
+                        username=username,
+                        first_name=first,
+                        last_name=last,
+                        is_admin=bool(is_admin),
+                        is_blacklisted=bool(is_blacklisted),
+                        last_active=utcnow(),
+                    )
+                )
+            else:
+                u.username = username
+                u.first_name = first
+                u.last_name = last
+                u.last_active = utcnow()
+
+        self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
+
+    def update_profile(
+        self,
+        user_id: int,
+        username: Optional[str],
+        first_name: Optional[str],
+        last_name: Optional[str],
+    ) -> None:
+        def _impl(s: Session) -> None:
+            res = s.execute(
+                update(User)
+                .where(User.id == int(user_id))
+                .values(
+                    username=username,
+                    first_name=first_name,
+                    last_name=last_name,
+                    last_active=utcnow(),
+                )
+            )
+            _ = res
+
+        self.db.run_tx(_impl, retries=3)
+
+    def exists(self, user_id: int) -> bool:
+        with self.db.session() as s:
+            return s.get(User, int(user_id)) is not None
+
+    def get(self, user_id: int) -> Optional[User]:
+        with self.db.session() as s:
+            return s.get(User, int(user_id))
+
+    def list_users(self, limit: int = 100, offset: int = 0) -> list[User]:
+        with self.db.session() as s:
+            stmt = select(User).order_by(User.id).limit(int(limit)).offset(int(offset))
+            return list(s.scalars(stmt))
+
+    def create_user(
+        self,
+        *,
+        user_id: int,
+        username: Optional[str],
+        first_name: Optional[str],
+        last_name: Optional[str],
+        is_admin: bool,
+        is_blacklisted: bool,
+    ) -> User:
+        def _impl(s: Session) -> User:
+            row_id = insert_and_return_scalar(
+                s,
+                User,
+                {
+                    "id": int(user_id),
+                    "username": username,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "is_admin": bool(is_admin),
+                    "is_blacklisted": bool(is_blacklisted),
+                },
+                column=User.id,
+                index_elements=["id"],
+            )
+            if row_id is None:
+                raise ServiceError(409, "User already exists")
+            return s.get(User, int(user_id))
+
+        return self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        username: Any = ...,
+        first_name: Any = ...,
+        last_name: Any = ...,
+        is_admin: Any = ...,
+        is_blacklisted: Any = ...,
+    ) -> User:
+        def _impl(s: Session) -> User:
+            obj = s.get(User, int(user_id))
+            if obj is None:
+                raise ServiceError(404, "User not found")
+            if username is not ... and username is not None:
+                obj.username = username
+            if first_name is not ... and first_name is not None:
+                obj.first_name = first_name
+            if last_name is not ... and last_name is not None:
+                obj.last_name = last_name
+            if is_admin is not ... and is_admin is not None:
+                obj.is_admin = bool(is_admin)
+            if is_blacklisted is not ... and is_blacklisted is not None:
+                obj.is_blacklisted = bool(is_blacklisted)
+            obj.last_active = utcnow()
+            return obj
+
+        return self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
+
+    def delete_user(self, user_id: int) -> None:
+        def _impl(s: Session) -> None:
+            obj = s.get(User, int(user_id))
+            if obj is None:
+                raise ServiceError(404, "User not found")
+            s.delete(obj)
+
+        self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
+
+    def set_blacklisted(self, user_id: int, value: bool) -> None:
+        def _impl(s: Session) -> None:
+            s.execute(
+                update(User)
+                .where(User.id == int(user_id))
+                .values(is_blacklisted=bool(value))
+            )
+
+        self.db.run_tx(_impl, retries=3)
+        logger.info("User id=%s blacklisted=%s", user_id, value)
+
+    def blacklist_by_username(self, username: str) -> int:
+        uname = normalize_username(username)
+        if not uname:
+            return 0
+
+        def _impl(s: Session) -> int:
+            res = s.execute(
+                update(User)
+                .where(func.lower(User.username) == uname)
+                .values(is_blacklisted=True, last_active=utcnow())
+            )
+            return int(res.rowcount or 0)
+
+        return self.db.run_tx(_impl, keys=(f"username:{uname}",), retries=4)
+
+    def touch_activity(self, user_id: int) -> None:
+        def _impl(s: Session) -> None:
+            s.execute(
+                update(User)
+                .where(User.id == int(user_id))
+                .values(last_active=utcnow())
+            )
+
+        self.db.run_tx(_impl, retries=3)
+
+    def get_activity(self, user_id: int) -> Optional[tuple[datetime, datetime]]:
+        with self.db.session() as s:
+            u = s.get(User, int(user_id))
+            if u is None:
+                return None
+            return (u.registered_at, u.last_active)
+
+    def count(self) -> int:
+        with self.db.session() as s:
+            return int(s.scalar(select(func.count()).select_from(User)) or 0)
+
+    def all_ids(self) -> Iterable[int]:
+        with self.db.session() as s:
+            for uid in s.scalars(select(User.id)):
+                yield int(uid)
+
+

@@ -13,12 +13,13 @@ services:
       timeout: 5s
       retries: 5
 
-  api:
+  app:
     build:
       context: .
-      dockerfile: api/Dockerfile
+      dockerfile: Dockerfile
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -32,17 +33,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-
-  bot:
-    build:
-      context: .
-      dockerfile: bot/Dockerfile
-    depends_on:
-      - api
-    env_file:
-      - .env
-    environment:
-      API_BASE_URL: http://api:8080
 
 volumes:
   pgdata:

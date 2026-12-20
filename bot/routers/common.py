@@ -1,17 +1,23 @@
-import logging
-from aiogram import Router, F
-from aiogram.filters import CommandStart, Command, StateFilter
-from aiogram.types import (
-    Message,
-    CallbackQuery,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton,
-)
-from aiogram.enums import ChatType
-from aiogram.fsm.state import default_state
+from __future__ import annotations
 
-from bot.api_repos import UserRepo, BlacklistRepo, SettingsRepo
+import asyncio
+import logging
+
+from aiogram import F, Router
+from aiogram.enums import ChatType
+from aiogram.filters import Command, CommandStart, StateFilter
+from aiogram.fsm.state import default_state
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
 from bot.plugins.loader import registry
+from core.services import BlacklistService, SettingsService, UserService
+
+logger = logging.getLogger("common")
 
 
 def build_user_menu_keyboard() -> InlineKeyboardMarkup:
@@ -31,15 +37,24 @@ def build_user_menu_keyboard() -> InlineKeyboardMarkup:
 
 
 def setup_common_router(
-    user_repo: UserRepo,
+    user_repo: UserService,
     admin_id: int,
-    settings_repo: SettingsRepo,
-    blacklist_repo: BlacklistRepo,
+    settings_repo: SettingsService,
+    blacklist_repo: BlacklistService,
 ) -> Router:
     router = Router(name="common")
-    logger = logging.getLogger("common")
 
-    # Activity is handled globally via ActivityMiddleware; no generic catch-all handler here
+    async def _notify_admin(bot, text: str) -> None:
+        try:
+            await bot.send_message(admin_id, text)
+        except Exception:
+            pass
+
+    async def _touch(user_id: int) -> None:
+        try:
+            await asyncio.to_thread(user_repo.touch_activity, user_id)
+        except Exception:
+            pass
 
     @router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
     async def on_start(message: Message):
@@ -51,84 +66,63 @@ def setup_common_router(
         if bot is None:
             return
 
-        is_new = not user_repo.exists(u.id)
+        try:
+            result = await asyncio.to_thread(
+                user_repo.register_user,
+                u.id,
+                u.username,
+                u.first_name,
+                u.last_name,
+            )
+        except Exception:
+            logger.exception("Failed to register user id=%s", u.id)
+            await message.answer(
+                "Временная ошибка. Попробуйте позже ещё раз."
+            )
+            return
 
-        if is_new:
-            # Check blacklist by username/tag
-            if blacklist_repo.matches(u.username):
-                user_repo.upsert_user(
-                    u.id,
-                    u.username,
-                    u.first_name,
-                    u.last_name,
-                    is_admin=False,
-                    is_blacklisted=True,
-                )
-                try:
-                    await bot.send_message(
-                        admin_id,
-                        (
-                            f"Черный список: пользователь @{u.username} ({u.id}) "
-                            "попытался подключиться."
-                        ),
-                    )
-                except Exception:
-                    pass
-                await message.answer("Вам отказано: вы в чёрном списке.")
-                logger.info(
-                    "Blocked blacklisted user: id=%s username=%s",
-                    u.id,
-                    u.username,
-                )
-                return
+        full = (u.first_name or "") + (
+            " " + u.last_name if u.last_name else ""
+        )
 
-            allow = settings_repo.get("allow_new_users", "1") == "1"
-            if allow:
-                user_repo.upsert_user(
-                    u.id,
-                    u.username,
-                    u.first_name,
-                    u.last_name,
-                    is_admin=False,
-                    is_blacklisted=False,
-                )
-                try:
-                    full = (u.first_name or "") + (
-                        " " + u.last_name if u.last_name else ""
-                    )
-                    await bot.send_message(
-                        admin_id,
-                        f"Новый пользователь: @{u.username} ({u.id}) {full}",
-                    )
-                except Exception:
-                    pass
-                logger.info(
-                    "New user registered: id=%s username=%s", u.id, u.username
-                )
-            else:
-                try:
-                    full = (u.first_name or "") + (
-                        " " + u.last_name if u.last_name else ""
-                    )
-                    await bot.send_message(
-                        admin_id,
-                        (
-                            "Новый пользователь попытался подключиться "
-                            "(автодобавление отключено): "
-                            f"@{u.username} ({u.id}) {full}"
-                        ),
-                    )
-                except Exception:
-                    pass
-                await message.answer(
-                    "Регистрация новых пользователей временно отключена."
-                )
-                logger.info(
-                    "New user rejected (auto-add disabled): id=%s username=%s",
-                    u.id,
-                    u.username,
-                )
-                return
+        if result == "blacklisted":
+            await _notify_admin(
+                bot,
+                f"Черный список: пользователь @{u.username} ({u.id}) "
+                "попытался подключиться.",
+            )
+            await message.answer("Вам отказано: вы в чёрном списке.")
+            logger.info(
+                "Blocked blacklisted user: id=%s username=%s",
+                u.id,
+                u.username,
+            )
+            return
+
+        if result == "closed":
+            await _notify_admin(
+                bot,
+                "Новый пользователь попытался подключиться "
+                "(автодобавление отключено): "
+                f"@{u.username} ({u.id}) {full}",
+            )
+            await message.answer(
+                "Регистрация новых пользователей временно отключена."
+            )
+            logger.info(
+                "New user rejected (auto-add disabled): id=%s username=%s",
+                u.id,
+                u.username,
+            )
+            return
+
+        if result == "registered":
+            await _notify_admin(
+                bot, f"Новый пользователь: @{u.username} ({u.id}) {full}"
+            )
+            logger.info(
+                "New user registered: id=%s username=%s", u.id, u.username
+            )
         else:
             logger.debug(
                 "Existing user started bot: id=%s username=%s",
@@ -136,23 +130,13 @@ def setup_common_router(
                 u.username,
             )
 
-        # mark activity for start interaction
-        try:
-            user_repo.touch_activity(u.id)
-        except Exception:
-            pass
-
-        # existing or successfully added
         await message.answer("Добро пожаловать!")
         logger.debug("Sent welcome to user_id=%s", u.id)
 
     @router.message(Command("menu"), F.chat.type == ChatType.PRIVATE)
     async def menu(message: Message):
-        try:
-            if message.from_user:
-                user_repo.touch_activity(message.from_user.id)
-        except Exception:
-            pass
+        if message.from_user:
+            await _touch(message.from_user.id)
         await message.answer(
             "Тут пока пусто.",
             reply_markup=build_user_menu_keyboard(),
@@ -165,16 +149,12 @@ def setup_common_router(
     @router.callback_query(F.data == "noop")
     async def noop_cb(cb: CallbackQuery):
         if cb.from_user:
-            try:
-                user_repo.touch_activity(cb.from_user.id)
-            except Exception:
-                pass
+            await _touch(cb.from_user.id)
         await cb.answer("Но наверное что-то будет", show_alert=False)
         logger.debug(
             "No-op callback by user_id=%s", getattr(cb.from_user, "id", None)
         )
 
-    # Fallback: reply only when user is NOT in a dialog state and message is not a command
     @router.message(
         StateFilter(default_state),
         F.chat.type == ChatType.PRIVATE,
@@ -194,7 +174,6 @@ def setup_common_router(
         StateFilter(default_state), F.chat.type == ChatType.PRIVATE, ~F.text
     )
     async def fallback_other(message: Message):
-        # Non-text messages (stickers/photos/etc.)
         await message.answer("Я понимаю команды. Откройте меню: /menu")
         logger.debug(
             "Fallback non-text reply to user_id=%s",

@@ -15,7 +15,7 @@ RUN npm run build
 RUN test -s /overlay/dist/overlay.html
 
 
-FROM python:3.15-slim AS api_builder
+FROM python:3.15-slim AS python_builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 
@@ -27,7 +27,7 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --only-group api
+    uv sync --locked --no-default-groups --group api --group bot
 
 
 FROM python:3.15-slim
@@ -38,20 +38,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install nginx for reverse proxy
+# nginx reverse proxy + curl for the container healthcheck
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx \
+    && apt-get install -y --no-install-recommends nginx curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=api_builder /app/.venv /app/.venv
+COPY --from=python_builder /app/.venv /app/.venv
 COPY api/ /app/api
-COPY api/docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY bot/ /app/bot
+COPY core/ /app/core
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # OBS overlay (single-file HTML built by overlay_builder)
 RUN mkdir -p /app/overlay
 COPY --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
 
-# nginx config lives in this folder
+# nginx config lives in the api folder
 RUN mv /app/api/nginx.conf /etc/nginx/nginx.conf
 
 RUN chmod +x /app/docker-entrypoint.sh
