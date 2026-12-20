@@ -31,6 +31,24 @@ ADMIN_COMMANDS = (
     ("blacklist_remove", "ЧС: удалить тег"),
     ("blacklist_list", "ЧС: список"),
     ("toggle_new_users", "Вкл/выкл приём новых"),
+    ("del", "Удалить файл (ответом на сообщение)"),
+    ("ban", "Забанить автора"),
+    ("unban", "Разбанить автора"),
+    ("black", "Чёрный экран"),
+    ("pause", "Пауза смены сцен"),
+    ("go", "Снять паузу"),
+    ("next", "Следующая сцена"),
+    ("phase", "Фаза ночи"),
+    ("chat", "Показ медиа из чата"),
+    ("status", "Статус экрана"),
+)
+
+GROUP_COMMANDS = (
+    ("boom", "Взрыв частиц"),
+    ("snow", "Метель"),
+    ("salute", "Салют"),
+    ("face", "Лицо на дроп (ответом на сообщение)"),
+    ("heads", "Головы человека"),
 )
 
 
@@ -59,9 +77,13 @@ async def configure_bot_commands(bot: Bot, admin_id: int) -> None:
             "Registered menu commands for admin chat: %s",
             ", ".join(f"/{c.command}" for c in admin_commands),
         )
+        group_commands = _to_commands(GROUP_COMMANDS)
         await bot.set_my_commands(
-            [], scope=BotCommandScopeAllGroupChats()
+            group_commands, scope=BotCommandScopeAllGroupChats()
         )
-        logger.info("Cleared group chat menu commands")
+        logger.info(
+            "Registered menu commands for group chats: %s",
+            ", ".join(f"/{c.command}" for c in group_commands),
+        )
     except Exception as e:
         logger.warning("Failed to set bot commands: %s", e)

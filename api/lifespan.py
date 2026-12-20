@@ -34,6 +34,12 @@ def create_lifespan(*, player: Optional[PlayerService] = None):
             logger.exception("Failed to initialize API services")
         yield
         logger.info("API stopping")
+        manager = getattr(app.state, "td_ws_manager", None)
+        if manager is not None:
+            try:
+                await manager.close_all(code=1012)
+            except Exception:
+                pass
         try:
             await app.state.services.player.stop()
         except Exception:

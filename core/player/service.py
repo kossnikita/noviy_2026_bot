@@ -54,6 +54,9 @@ class PlayerService(PlayerServiceCompatMixin):
 
     async def start(self) -> None:
         self._ensure_started()
+        playlist = await self._load_playlist_from_db()
+        async with self._state_lock:
+            self._state.reconcile(playlist)
 
     async def stop(self) -> None:
         tasks: list[asyncio.Task[Any]] = []
@@ -245,7 +248,9 @@ class PlayerService(PlayerServiceCompatMixin):
 
     async def create_playlist(self) -> dict[str, Any]:
         self._ensure_started()
+        playlist = await self._load_playlist_from_db()
         async with self._state_lock:
+            self._state.reconcile(playlist)
             self._state.shuffle()
             payload = self._bump_and_enqueue_locked()
         self._schedule_background_sync()

@@ -202,6 +202,39 @@ async def test_player_reconcile_preserves_current_track_by_spotify_id(file_db):
 
 
 @pytest.mark.asyncio
+async def test_player_loads_tracks_and_syncs_on_create_playlist_after_restart(
+    file_db,
+):
+    services = build_services(file_db)
+    _seed_tracks(services)
+    player = services.player
+    calls: list[list[str]] = []
+
+    class FakeSpotify:
+        def get_or_create_playlist(self, token):
+            return "playlist-1"
+
+        def replace_playlist_tracks(self, token, playlist_id, ids):
+            calls.append(list(ids))
+
+    player._token_getter = lambda: "token"
+    player._spotify = FakeSpotify()
+    await player.start()
+    try:
+        async with player._state_lock:
+            assert len(player._playlist) == 3
+
+        await player.create_playlist()
+        assert player._background_sync_task is not None
+        await asyncio.wait_for(player._background_sync_task, timeout=5)
+
+        assert len(calls) == 1
+        assert sorted(calls[0]) == ["track_a", "track_b", "track_c"]
+    finally:
+        await player.stop()
+
+
+@pytest.mark.asyncio
 async def test_player_supports_async_spotify_module(file_db):
     services = build_services(file_db)
     services.tracks.add_track(

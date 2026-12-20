@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -184,7 +186,11 @@ class VoucherMessage(Base):
 
 class Photo(Base):
     __tablename__ = "photos"
-    __table_args__ = (UniqueConstraint("name", name="uq_photos_name"),)
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_photos_name"),
+        Index("uq_photos_file_unique_id", "file_unique_id", unique=True),
+        Index("uq_photos_public_id", "public_id", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
@@ -192,6 +198,93 @@ class Photo(Base):
     added_by: Mapped[int] = mapped_column(BigInteger, nullable=False)
     added_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+    file_unique_id: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
+    media_type: Mapped[str] = mapped_column(
+        String, nullable=False, default="photo", server_default="photo"
+    )
+    mime_type: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    width: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    height: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    source_duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    fps: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    file_size: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    media_group_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    chat_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    caption: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    message_date: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    public_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    tags_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    person: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    removed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    removed_reason: Mapped[Optional[str]] = mapped_column(
+        String, nullable=True
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        if not self.tags_json:
+            return []
+        try:
+            import json
+
+            value = json.loads(self.tags_json)
+            if isinstance(value, list):
+                return [str(item) for item in value]
+        except Exception:
+            pass
+        return []
+
+
+class TdEvent(Base):
+    __tablename__ = "td_events"
+    __table_args__ = (
+        Index("ix_td_events_type_created_at", "type", "created_at"),
+    )
+
+    seq: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=True
+    )
+    type: Mapped[str] = mapped_column(String, nullable=False)
+    data_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+
+class TdScreenState(Base):
+    __tablename__ = "td_screen_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    blackout: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
+    paused: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
+    phase: Mapped[str] = mapped_column(
+        String, nullable=False, server_default="auto"
+    )
+    chat_media: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=true()
+    )
+    last_status_json: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True
+    )
+    last_status_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True, server_default=func.current_timestamp()
     )
 
 

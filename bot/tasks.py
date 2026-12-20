@@ -5,6 +5,7 @@ import asyncio
 from aiogram import Bot
 
 from bot.context import BotContext
+from bot.schedulers.td_shown import run_td_shown_sync
 from bot.schedulers.vouchers_sync import run_voucher_sync
 from bot.plugins.loader import registry
 
@@ -17,6 +18,12 @@ def start_bot_background_tasks(bot: Bot, ctx: BotContext) -> list[asyncio.Task]:
         asyncio.create_task(
             run_voucher_sync(bot=bot, services=ctx.services),
             name="voucher-sync",
+        )
+    )
+    tasks.append(
+        asyncio.create_task(
+            run_td_shown_sync(bot=bot, services=ctx.services),
+            name="td-shown-sync",
         )
     )
     return tasks

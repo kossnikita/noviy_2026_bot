@@ -104,6 +104,63 @@ class UserService:
         )
         return result
 
+    def record_seen_user(
+        self,
+        user_id: int,
+        username: Optional[str],
+        first_name: Optional[str],
+        last_name: Optional[str],
+    ) -> str:
+        """Ensure a user observed by the bot exists in the database.
+
+        Unlike ``register_user`` this ignores ``ALLOW_NEW_USERS``: every seen
+        user is recorded. Blacklisted usernames are marked accordingly.
+        Returns one of: ``registered``, ``exists``, ``blacklisted``.
+        """
+        norm = normalize_username(username)
+        keys = [f"user:{int(user_id)}"]
+        if norm:
+            keys.append(f"username:{norm}")
+
+        def _impl(s: Session) -> str:
+            existing = s.get(User, int(user_id))
+            if existing is not None:
+                existing.username = username
+                existing.first_name = first_name
+                existing.last_name = last_name
+                existing.last_active = utcnow()
+                return "exists"
+
+            blacklisted = bool(norm and s.get(Blacklist, norm) is not None)
+            row = insert_on_conflict_do_nothing(
+                s,
+                User,
+                {
+                    "id": int(user_id),
+                    "username": username,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "is_admin": False,
+                    "is_blacklisted": blacklisted,
+                    "last_active": utcnow(),
+                },
+                index_elements=["id"],
+                returning=User.id,
+            ).scalar_one_or_none()
+            if row is None:
+                return "exists"
+            return "blacklisted" if blacklisted else "registered"
+
+        result = self.db.run_tx(_impl, keys=keys, retries=4)
+        if result != "exists":
+            logger.info(
+                "record_seen_user id=%s username=%s result=%s",
+                user_id,
+                username,
+                result,
+            )
+        return result
+
     def upsert_user(
         self,
         user_id: int,

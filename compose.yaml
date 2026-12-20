@@ -6,12 +6,28 @@ services:
       POSTGRES_USER: noviy
       POSTGRES_PASSWORD: noviy_password
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U noviy -d noviy_2026"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mkdir -p /app/data/telegram-bot-api/tmp
+        exec telegram-bot-api --local --http-port=8081 --dir=/app/data/telegram-bot-api --temp-dir=/app/data/telegram-bot-api/tmp
+    volumes:
+      - ./data:/app/data
 
   app:
     build:
@@ -20,10 +36,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      telegram-bot-api:
+        condition: service_started
     env_file:
       - .env
     environment:
       DATABASE_URL: postgresql+psycopg://noviy:noviy_password@postgres:5432/noviy_2026
+      TELEGRAM_API_BASE_URL: http://telegram-bot-api:8081
+      TELEGRAM_LOCAL_DATA_DIR: /app/data/telegram-bot-api
     ports:
       - "8080:80"
     volumes:

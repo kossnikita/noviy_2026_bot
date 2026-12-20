@@ -4,6 +4,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
@@ -29,7 +30,8 @@ logger = logging.getLogger("bot")
 
 def create_bot(ctx: BotContext, *, session_timeout: int = 10) -> Bot:
     cfg: Config = ctx.config or load_config()
-    session = AiohttpSession(timeout=session_timeout)
+    api_server = TelegramAPIServer.from_base(cfg.telegram_api_base_url)
+    session = AiohttpSession(api=api_server, timeout=session_timeout)
     return Bot(
         cfg.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),

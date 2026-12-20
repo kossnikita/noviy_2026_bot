@@ -234,3 +234,23 @@ class PhotoOut(_ORM):
     url: str
     added_by: int
     added_at: datetime
+    file_unique_id: Optional[str] = None
+    media_type: str = "photo"
+    mime_type: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    duration: Optional[float] = None
+    source_duration: Optional[float] = None
+    fps: Optional[int] = None
+    file_size: Optional[int] = None
+    sha256: Optional[str] = None
+    media_group_id: Optional[str] = None
+    chat_id: Optional[int] = None
+    message_id: Optional[int] = None
+    caption: Optional[str] = None
+    message_date: Optional[datetime] = None
+    public_id: Optional[str] = None
+    tags: list[str] = []
+    person: Optional[str] = None
+    removed_at: Optional[datetime] = None
+    removed_reason: Optional[str] = None

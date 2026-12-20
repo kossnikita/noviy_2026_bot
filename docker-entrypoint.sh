@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 
-mkdir -p /app/data/img /tmp/nginx_client_body /tmp/nginx_proxy /tmp/nginx_fastcgi /tmp/nginx_uwsgi /tmp/nginx_scgi
+mkdir -p /app/data/img /app/data/telegram-bot-api/tmp /tmp/nginx_client_body /tmp/nginx_proxy /tmp/nginx_fastcgi /tmp/nginx_uwsgi /tmp/nginx_scgi
 
 # Generate OBS overlay runtime config from env.
 # This keeps all secrets/config out of build-time and injects them only at container start.

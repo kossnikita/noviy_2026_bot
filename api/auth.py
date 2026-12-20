@@ -9,7 +9,7 @@ from sqlalchemy import select
 from starlette.responses import JSONResponse, Response
 
 from api.db_sa import ApiToken
-from core.security import hash_token
+from core.security import hash_token, normalize_token
 
 logger = logging.getLogger("api.access")
 
@@ -49,16 +49,15 @@ def extract_http_token(request: Request) -> str | None:
     return None
 
 
-def check_http_token(request: Request) -> tuple[bool, str | None]:
-    token = extract_http_token(request)
+def check_token_value(db, raw_token: str | None) -> tuple[bool, str | None]:
+    token = normalize_token(raw_token)
     if not token:
         return (False, "Missing API token")
     try:
-        state_db = getattr(request.app.state, "db", None)
-        if state_db is None:
+        if db is None:
             return (False, "Unauthorized")
         token_hash = hash_token(token)
-        with state_db.session() as s:
+        with db.session() as s:
             row = s.scalar(
                 select(ApiToken.id).where(ApiToken.token_hash == token_hash)
             )
@@ -67,6 +66,15 @@ def check_http_token(request: Request) -> tuple[bool, str | None]:
     except Exception:
         return (False, "Unauthorized")
     return (True, None)
+
+
+def check_http_token(request: Request) -> tuple[bool, str | None]:
+    token = extract_http_token(request)
+    if not token:
+        return (False, "Missing API token")
+    return check_token_value(
+        getattr(request.app.state, "db", None), token
+    )
 
 
 async def auth_middleware(

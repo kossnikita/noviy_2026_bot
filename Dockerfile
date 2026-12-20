@@ -38,9 +38,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# nginx reverse proxy + curl for the container healthcheck
+# nginx reverse proxy, curl for healthcheck, ffmpeg/ImageMagick for media import
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx curl \
+    && apt-get install -y --no-install-recommends nginx curl ffmpeg imagemagick \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=python_builder /app/.venv /app/.venv
@@ -58,7 +58,8 @@ RUN mv /app/api/nginx.conf /etc/nginx/nginx.conf
 
 RUN chmod +x /app/docker-entrypoint.sh
 
-RUN adduser --disabled-password --gecos '' appuser \
+RUN addgroup --gid 1000 appuser \
+    && adduser --disabled-password --gecos '' --uid 1000 --gid 1000 appuser \
     && chown -R appuser:appuser /app
 
 USER appuser

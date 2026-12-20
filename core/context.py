@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional
 
 from core.db import Db
+from core.media_processing import MediaProcessor
 from core.player import PlayerService
 from core.services import (
     BlacklistService,
@@ -13,11 +14,14 @@ from core.services import (
     PhotoService,
     PrizeService,
     SettingsService,
+    TdEventBus,
+    TdService,
     TracksService,
     UserService,
     VoucherMessageService,
     VoucherService,
 )
+from core.storage import MediaStorage
 
 
 @dataclass
@@ -34,6 +38,8 @@ class Services:
     photos: PhotoService
     prizes: PrizeService
     player: PlayerService
+    td: TdService
+    td_bus: TdEventBus
 
 
 def attach_player(services: Services, player: Optional[PlayerService]) -> Services:
@@ -50,8 +56,14 @@ def build_services(
     *,
     photos_dir: Optional[Path | str] = None,
     player: Optional[PlayerService] = None,
+    storage: Optional[MediaStorage] = None,
+    processor: Optional[MediaProcessor] = None,
+    local_data_dir: Optional[Path | str] = None,
 ) -> Services:
     tracks = TracksService(db)
+    td = TdService(db)
+    td_bus = TdEventBus()
+    td.set_notifier(td_bus.notify_threadsafe)
     resolved_player = player if player is not None else PlayerService(db, tracks)
     services = Services(
         db=db,
@@ -63,8 +75,17 @@ def build_services(
         vouchers=VoucherService(db),
         voucher_messages=VoucherMessageService(db),
         outbox=OutboxService(db),
-        photos=PhotoService(db, photos_dir=photos_dir),
+        photos=PhotoService(
+            db,
+            photos_dir=photos_dir,
+            storage=storage,
+            processor=processor,
+            local_data_dir=local_data_dir,
+            td=td,
+        ),
         prizes=PrizeService(db),
         player=resolved_player,
+        td=td,
+        td_bus=td_bus,
     )
     return attach_player(services, resolved_player)

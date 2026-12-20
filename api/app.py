@@ -22,6 +22,7 @@ from api.users import router as users_router
 from api.voucher_messages import router as voucher_messages_router
 from api.vouchers import router as vouchers_router
 from api.ws_player import router as ws_player_router
+from api.ws_td import router as ws_td_router
 from core.bootstrap import ensure_default_settings
 from core.context import Services, attach_player, build_services
 from core.logging_config import configure_logging
@@ -64,6 +65,7 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(tracks_router)
     app.include_router(ws_player_router)
+    app.include_router(ws_td_router)
 
     register_middlewares(app)
     register_error_handlers(app)

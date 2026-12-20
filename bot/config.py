@@ -7,6 +7,9 @@ from dotenv import load_dotenv
 from core.env import get_env
 
 
+DEFAULT_TELEGRAM_API_BASE_URL = "http://telegram-bot-api:8081"
+
+
 @dataclass(frozen=True)
 class Config:
     bot_token: str
@@ -14,6 +17,7 @@ class Config:
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
     event_timezone: str = "UTC"
+    telegram_api_base_url: str = DEFAULT_TELEGRAM_API_BASE_URL
 
 
 def load_config() -> Config:
@@ -28,4 +32,8 @@ def load_config() -> Config:
         spotify_client_secret=get_env("SPOTIFY_CLIENT_SECRET") or "",
         event_timezone=(get_env("EVENT_TIMEZONE") or "UTC").strip()
         or "UTC",
+        telegram_api_base_url=(
+            get_env("TELEGRAM_API_BASE_URL")
+            or DEFAULT_TELEGRAM_API_BASE_URL
+        ),
     )

@@ -8,13 +8,29 @@ from core.services.outbox import (
     OutboxService,
     enqueue_delivery_job_in_tx,
 )
-from core.services.photos import PhotoService, sanitize_photo_filename
+from core.services.photos import (
+    ImportResult,
+    MediaImportItem,
+    MediaImportResult,
+    MediaItem,
+    PhotoService,
+    sanitize_photo_filename,
+)
 from core.services.prizes import (
     PrizeService,
     validate_prize_name,
     validate_prize_title,
 )
 from core.services.settings import SettingsService
+from core.services.td import (
+    BanResult,
+    TdEventBus,
+    TdService,
+    TdStatusSnapshot,
+    build_td_message,
+    display_name,
+    parse_face_caption,
+)
 from core.services.tracks import AddTrackResult, TrackRecord, TracksService
 from core.services.users import UserService
 from core.services.voucher_messages import (
@@ -39,8 +55,19 @@ __all__ = [
     "VoucherMessageService",
     "CleanupCandidate",
     "PhotoService",
+    "MediaImportItem",
+    "MediaImportResult",
+    "MediaItem",
+    "ImportResult",
     "sanitize_photo_filename",
     "PrizeService",
     "validate_prize_name",
     "validate_prize_title",
+    "TdService",
+    "TdEventBus",
+    "TdStatusSnapshot",
+    "BanResult",
+    "build_td_message",
+    "display_name",
+    "parse_face_caption",
 ]

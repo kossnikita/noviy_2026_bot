@@ -14,6 +14,22 @@ def setup_group_router(chat_repo: ChatService, user_repo: UserService) -> Router
     logger = logging.getLogger("group")
     logger.info("Group router initialized")
 
+    async def _record_user(user) -> None:
+        if user is None:
+            return
+        try:
+            await asyncio.to_thread(
+                user_repo.record_seen_user,
+                int(user.id),
+                getattr(user, "username", None),
+                getattr(user, "first_name", None),
+                getattr(user, "last_name", None),
+            )
+        except Exception:
+            logger.exception(
+                "Failed to record seen user id=%s", getattr(user, "id", None)
+            )
+
     @router.chat_member()
     async def on_chat_member(update: ChatMemberUpdated):
         chat = update.chat
@@ -24,6 +40,16 @@ def setup_group_router(chat_repo: ChatService, user_repo: UserService) -> Router
                 str(chat.type),
                 chat.title,
             )
+            seen: set[int] = set()
+            for user in (
+                update.from_user,
+                getattr(update.old_chat_member, "user", None),
+                getattr(update.new_chat_member, "user", None),
+            ):
+                if user is None or user.id in seen:
+                    continue
+                seen.add(user.id)
+                await _record_user(user)
             logger.info(
                 "Known group updated: id=%s title=%s",
                 chat.id,
@@ -49,12 +75,7 @@ def setup_group_router(chat_repo: ChatService, user_repo: UserService) -> Router
             bool(getattr(msg, "photo", None)),
         )
         if msg.from_user:
-            try:
-                await asyncio.to_thread(
-                    user_repo.touch_activity, msg.from_user.id
-                )
-            except Exception:
-                pass
+            await _record_user(msg.from_user)
 
         raise SkipHandler()
 

@@ -13,6 +13,7 @@ class SettingKey(StrEnum):
 class OutboxJobKind(StrEnum):
     VOUCHER_DM = "voucher_dm"
     TRACKS_CLOSE_ANNOUNCE = "tracks_close_announce"
+    TD_MEDIA_SHOWN = "td_media_shown"
 
 
 class OutboxJobStatus(StrEnum):
@@ -25,3 +26,22 @@ class OutboxJobStatus(StrEnum):
 
 class LockKey(StrEnum):
     TRACKS = "tracks"
+    TD_EVENTS = "td:events"
+
+
+class TdControlAction(StrEnum):
+    BLACKOUT = "blackout"
+    PAUSE = "pause"
+    NEXT = "next"
+    PHASE = "phase"
+    CHAT_MEDIA = "chat_media"
+
+
+class TdPhase(StrEnum):
+    AUTO = "auto"
+    SBOR = "sbor"
+    RAZGON = "razgon"
+    MIDNIGHT = "midnight"
+    PEAK = "peak"
+    TRIP = "trip"
+    DAWN = "dawn"

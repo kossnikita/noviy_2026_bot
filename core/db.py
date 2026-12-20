@@ -84,6 +84,16 @@ class _ConnectionTracker:
             return True
 
 
+class _DbSession(Session):
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            lock = self.info.pop("_db_memory_lock", None)
+            if lock is not None:
+                lock.release()
+
+
 @dataclass
 class Db:
     engine: Engine
@@ -91,9 +101,16 @@ class Db:
     connection_tracker: Optional[_ConnectionTracker] = field(
         default=None, repr=False, compare=False
     )
+    memory_lock: Optional[threading.RLock] = field(
+        default=None, repr=False, compare=False
+    )
 
     def session(self) -> Session:
-        return self.session_factory()
+        s = self.session_factory()
+        if self.memory_lock is not None:
+            self.memory_lock.acquire()
+            s.info["_db_memory_lock"] = self.memory_lock
+        return s
 
     def wait_for_idle(self, timeout: float = 5.0) -> bool:
         if self.connection_tracker is None:
@@ -223,9 +240,13 @@ def create_db(database_url: str, db_path: str) -> Db:
     if url.startswith("sqlite"):
         _configure_sqlite_engine(engine, memory=memory)
     SessionFactory = sessionmaker(
-        bind=engine, expire_on_commit=False, future=True
+        bind=engine,
+        expire_on_commit=False,
+        future=True,
+        class_=_DbSession,
     )
     tracker = _ConnectionTracker()
+    memory_lock = threading.RLock() if memory else None
 
     @event.listens_for(engine, "checkout")
     def _on_checkout(*_args) -> None:  # pragma: no cover - pool hook
@@ -240,4 +261,5 @@ def create_db(database_url: str, db_path: str) -> Db:
         engine=engine,
         session_factory=SessionFactory,
         connection_tracker=tracker,
+        memory_lock=memory_lock,
     )
