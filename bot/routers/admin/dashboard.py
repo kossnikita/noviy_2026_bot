@@ -69,6 +69,7 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
     user_count = await asyncio.to_thread(deps.users.count)
     group_count = await asyncio.to_thread(deps.chats.count)
     allow_new = "1"
+    guest_features_enabled = "1"
     max_tracks = int(deps.fallback_max_tracks)
     close_ts: Optional[int] = None
     if deps.settings is not None:
@@ -76,6 +77,13 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
             deps.settings.get, "allow_new_users", "1"
         )
         allow_new = "1" if str(raw_allow or "1") == "1" else "0"
+        guest_features_enabled = (
+            "1"
+            if await asyncio.to_thread(
+                deps.settings.is_guest_features_enabled
+            )
+            else "0"
+        )
         max_tracks = await asyncio.to_thread(
             deps.settings.get_max_tracks_per_user,
             deps.fallback_max_tracks,
@@ -89,6 +97,7 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
         "user_count": user_count,
         "group_count": group_count,
         "allow_new": allow_new,
+        "guest_features_enabled": guest_features_enabled,
         "max_tracks": max_tracks,
         "close_ts": close_ts,
         "closed": closed,
@@ -118,9 +127,15 @@ def dashboard_text(state: dict[str, Any]) -> str:
         allow_label = (
             "включён" if state.get("allow_new") == "1" else "выключен"
         )
+        guest_label = (
+            "включены"
+            if state.get("guest_features_enabled") == "1"
+            else "выключены"
+        )
         lines.extend(
             [
                 f"Приём новых: {allow_label}",
+                f"Гостевые команды и медиа: {guest_label}",
                 f"Лимит треков: {_limit_text(int(state['max_tracks']))}",
                 "Закрытие треков: "
                 f"{_close_text(state.get('close_ts'), bool(state.get('closed')))}",

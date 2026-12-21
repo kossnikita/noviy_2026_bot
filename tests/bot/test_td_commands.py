@@ -218,6 +218,44 @@ async def test_guest_command_validation_and_private_ignored(
     assert _events(services) == []
 
 
+
+@pytest.mark.asyncio
+async def test_guest_commands_disabled_by_setting_but_admin_controls_work(
+    db, bot_and_session, admin_id
+):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    plugin, dp = _plugin_dispatcher(ctx)
+    services = ctx.services
+    services.settings.set("guest_features_enabled", "0")
+
+    await dp.feed_update(
+        bot, _update(update_id=1, text="/boom", user_id=1)
+    )
+    assert _events(services) == []
+    assert plugin._user_last == {}
+
+    await dp.feed_update(
+        bot,
+        _update(
+            update_id=2,
+            text="/pause",
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+        ),
+    )
+    assert services.td.get_state()["paused"] is True
+    assert _events(services)[-1]["data"]["action"] == "pause"
+
+    services.settings.set("guest_features_enabled", "1")
+    await dp.feed_update(
+        bot, _update(update_id=3, text="/boom", user_id=2)
+    )
+    assert _events(services)[-1]["type"] == "command"
+    assert _events(services)[-1]["data"]["name"] == "boom"
+
+
 @pytest.mark.asyncio
 async def test_guest_rate_limits(db, bot_and_session, admin_id):
     bot, _session = bot_and_session

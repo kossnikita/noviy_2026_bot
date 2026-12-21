@@ -5,6 +5,7 @@ from enum import StrEnum
 
 class SettingKey(StrEnum):
     ALLOW_NEW_USERS = "allow_new_users"
+    GUEST_FEATURES_ENABLED = "guest_features_enabled"
     MAX_TRACKS_PER_USER = "max_tracks_per_user"
     TRACKS_CLOSE_AT_TS = "tracks_close_at_ts"
     TRACKS_CLOSE_ANNOUNCED_FOR_TS = "tracks_close_announced_for_ts"

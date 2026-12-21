@@ -142,6 +142,17 @@ class Plugin:
         except Exception:
             _LOG.exception("Failed to notify TD event bus")
 
+    async def _is_guest_features_enabled(self) -> bool:
+        try:
+            return bool(
+                await asyncio.to_thread(
+                    self._ctx.services.settings.is_guest_features_enabled
+                )
+            )
+        except Exception:
+            _LOG.exception("Failed to read guest_features_enabled setting")
+            return True
+
     async def _is_admin(self, user_id: int) -> bool:
         if int(user_id) == self._admin_id:
             return True
@@ -175,6 +186,8 @@ class Plugin:
     async def _on_guest_command(
         self, message: Message, bot: Bot
     ) -> None:
+        if not await self._is_guest_features_enabled():
+            return
         parsed = _parse_command(message.text)
         author = _message_author(message)
         if parsed is None or author is None or message.chat is None:

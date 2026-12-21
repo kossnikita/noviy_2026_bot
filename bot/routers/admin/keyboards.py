@@ -10,6 +10,8 @@ from bot.ui import btn, kb
 ADMIN_MENU_CB = "admin:menu"
 ADMIN_REFRESH_CB = "admin:refresh"
 ADMIN_TOGGLE_USERS_CB = "admin:toggle_users"
+ADMIN_TOGGLE_GUEST_FEATURES_CB = "admin:toggle_guest_features"
+ADMIN_TOGGLE_MEDIA_CB = "admin:toggle_media"
 ADMIN_TRACKS_CB = "admin:tracks"
 ADMIN_LIMIT_SET_PREFIX = "admin:limit:set:"
 ADMIN_LIMIT_CUSTOM_CB = "admin:limit:custom"
@@ -52,6 +54,14 @@ def build_admin_menu_keyboard() -> InlineKeyboardMarkup:
     rows.extend(_plugin_rows())
     rows.append(
         [btn("👥 Приём новых: вкл/выкл", callback_data=ADMIN_TOGGLE_USERS_CB)]
+    )
+    rows.append(
+        [
+            btn(
+                "💬 Гостевые команды и медиа: вкл/выкл",
+                callback_data=ADMIN_TOGGLE_GUEST_FEATURES_CB,
+            )
+        ]
     )
     rows.append(
         [btn("📋 Чёрный список", callback_data=ADMIN_BLACKLIST_CB)]

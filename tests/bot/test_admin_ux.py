@@ -137,6 +137,7 @@ async def test_admin_dashboard_toggle_and_tracks_limit(
     assert "Лимит треков" in dash.text
     dash_cbs = [b.callback_data for b in _buttons(dash.reply_markup)]
     assert "admin:toggle_users" in dash_cbs
+    assert "admin:toggle_guest_features" in dash_cbs
     assert "admin:announce" in dash_cbs
     assert "admin:blacklist" in dash_cbs
 
@@ -156,6 +157,23 @@ async def test_admin_dashboard_toggle_and_tracks_limit(
     ][-1]
     assert edited.message_id == dash_id
     assert "выключен" in edited.text
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            20,
+            chat_id=600,
+            message_id=dash_id,
+            user_id=admin_id,
+            data="admin:toggle_guest_features",
+        ),
+    )
+    assert services.settings.get("guest_features_enabled", "1") == "0"
+    edited = [
+        r.method for r in session.requests if isinstance(r.method, EditMessageText)
+    ][-1]
+    assert edited.message_id == dash_id
+    assert "Гостевые команды и медиа: выключены" in edited.text
 
     await dp.feed_update(
         bot,

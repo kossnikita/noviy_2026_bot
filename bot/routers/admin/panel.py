@@ -27,6 +27,8 @@ from bot.routers.admin.keyboards import (
     ADMIN_ANNOUNCE_RETRY_CB,
     ADMIN_MENU_CB,
     ADMIN_REFRESH_CB,
+    ADMIN_TOGGLE_GUEST_FEATURES_CB,
+    ADMIN_TOGGLE_MEDIA_CB,
     ADMIN_TOGGLE_USERS_CB,
 )
 from bot.routers.admin.states import AdminStates
@@ -109,6 +111,37 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
                 "Приём новых включён"
                 if new_value == "1"
                 else "Приём новых выключен"
+            ),
+        )
+
+    @router.callback_query(
+        F.data.in_(
+            {ADMIN_TOGGLE_GUEST_FEATURES_CB, ADMIN_TOGGLE_MEDIA_CB}
+        )
+    )
+    async def toggle_guest_features_cb(
+        cb: CallbackQuery, state: FSMContext, bot: Bot
+    ) -> None:
+        if not is_admin_callback(cb, deps.admin_id):
+            await safe_answer(cb, "Недостаточно прав", show_alert=True)
+            return
+        if deps.settings is None:
+            await safe_answer(
+                cb, "Репозиторий настроек недоступен.", show_alert=True
+            )
+            return
+        await state.clear()
+        new_value = await asyncio.to_thread(
+            deps.settings.toggle_guest_features
+        )
+        logger.info("Toggled guest_features_enabled to %s", new_value)
+        await _edit_dashboard(
+            cb,
+            bot,
+            answer_text=(
+                "Гостевые команды и медиа включены"
+                if new_value == "1"
+                else "Гостевые команды и медиа выключены"
             ),
         )
 

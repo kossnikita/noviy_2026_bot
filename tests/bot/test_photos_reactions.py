@@ -468,6 +468,64 @@ def _gif_message(message_id: int = 81) -> Message:
     return Message.model_validate(payload)
 
 
+
+@pytest.mark.asyncio
+async def test_disabled_media_import_skips_download_processing_and_event(
+    db, admin_id, monkeypatch
+):
+    ctx = _ctx(db, admin_id)
+    plugin = Plugin(ctx)
+    ctx.services.settings.set("guest_features_enabled", "0")
+    calls: list = []
+    monkeypatch.setattr(
+        plugin._photos,
+        "import_media",
+        _fake_success_import(calls),
+    )
+    notify = AsyncMock()
+    monkeypatch.setattr(plugin._ctx.services.td_bus, "notify", notify)
+    bot = _bot_with_file_paths(
+        "/app/data/telegram-bot-api/photos/a.jpg"
+    )
+
+    await plugin._on_group_media(_photo_message("disabled-photo"), bot)
+
+    assert calls == []
+    bot.get_file.assert_not_awaited()
+    bot.set_message_reaction.assert_not_awaited()
+    notify.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_disabled_media_import_cancels_queued_album_processing(
+    db, admin_id, monkeypatch
+):
+    ctx = _ctx(db, admin_id)
+    plugin = Plugin(ctx)
+    plugin._album_debounce = 1.0
+    calls: list = []
+    monkeypatch.setattr(
+        plugin._photos,
+        "import_media",
+        _fake_success_import(calls),
+    )
+    bot = _bot_with_file_paths(
+        "/app/data/telegram-bot-api/photos/a.jpg",
+        "/app/data/telegram-bot-api/photos/b.jpg",
+    )
+
+    await plugin._on_group_media(
+        _photo_message("queued-a", message_id=301, media_group_id="grp-off"),
+        bot,
+    )
+    ctx.services.settings.set("guest_features_enabled", "0")
+    await plugin.flush_pending()
+
+    assert calls == []
+    bot.get_file.assert_not_awaited()
+    bot.set_message_reaction.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_video_document_is_imported_with_author(
     db, admin_id, monkeypatch

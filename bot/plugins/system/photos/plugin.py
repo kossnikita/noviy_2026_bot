@@ -214,9 +214,22 @@ class Plugin:
     ) -> None:
         await self._on_group_media(message, bot)
 
+    async def _is_guest_features_enabled(self) -> bool:
+        try:
+            return bool(
+                await asyncio.to_thread(
+                    self._ctx.services.settings.is_guest_features_enabled
+                )
+            )
+        except Exception:
+            _LOG.exception("Failed to read guest_features_enabled setting")
+            return True
+
     async def _on_group_media(
         self, message: Message, bot: Bot
     ) -> None:
+        if not await self._is_guest_features_enabled():
+            return
         pending = _extract_pending(message, bot)
         if pending is None:
             return
@@ -343,6 +356,8 @@ class Plugin:
         self, pending: Sequence[_PendingMedia]
     ) -> None:
         if not pending:
+            return
+        if not await self._is_guest_features_enabled():
             return
         results: list[Optional[MediaImportResult]] = [None] * len(pending)
         import_items: list[MediaImportItem] = []
