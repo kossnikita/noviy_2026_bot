@@ -14,6 +14,7 @@ from bot.routers.admin.keyboards import (
     tracks_settings_keyboard,
 )
 from bot.ui import Card, btn, kb, local_time_html, send_card
+from core.constants import DEFAULT_MAX_TRACK_DURATION_MS
 from core.services import (
     BlacklistService,
     ChatService,
@@ -71,6 +72,7 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
     allow_new = "1"
     guest_features_enabled = "1"
     max_tracks = int(deps.fallback_max_tracks)
+    max_duration_ms = int(DEFAULT_MAX_TRACK_DURATION_MS)
     close_ts: Optional[int] = None
     if deps.settings is not None:
         raw_allow = await asyncio.to_thread(
@@ -88,6 +90,10 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
             deps.settings.get_max_tracks_per_user,
             deps.fallback_max_tracks,
         )
+        max_duration_ms = await asyncio.to_thread(
+            deps.settings.get_max_track_duration_ms,
+            DEFAULT_MAX_TRACK_DURATION_MS,
+        )
         close_ts, _announced = await asyncio.to_thread(
             deps.settings.get_tracks_close_state
         )
@@ -99,6 +105,7 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
         "allow_new": allow_new,
         "guest_features_enabled": guest_features_enabled,
         "max_tracks": max_tracks,
+        "max_duration_ms": max_duration_ms,
         "close_ts": close_ts,
         "closed": closed,
         "settings_available": deps.settings is not None,
@@ -150,16 +157,25 @@ def dashboard_keyboard() -> InlineKeyboardMarkup:
     return build_admin_menu_keyboard()
 
 
+def _duration_text(ms: int) -> str:
+    total_seconds = max(0, int(ms)) // 1000
+    return f"{total_seconds // 60}:{total_seconds % 60:02d}"
+
+
 def tracks_settings_text(state: dict[str, Any]) -> str:
+    duration_ms = int(
+        state.get("max_duration_ms") or DEFAULT_MAX_TRACK_DURATION_MS
+    )
     return "\n".join(
         [
             "🎵 <b>Настройки треков</b>",
             "",
             f"Лимит на пользователя: {_limit_text(int(state['max_tracks']))}",
+            f"Макс. длительность трека: {_duration_text(duration_ms)}",
             "Закрытие списка: "
             f"{_close_text(state.get('close_ts'), bool(state.get('closed')))}",
             "",
-            "Выберите лимит или задайте время закрытия.",
+            "Выберите лимит, длительность или задайте время закрытия.",
         ]
     )
 

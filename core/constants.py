@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+DEFAULT_MAX_TRACK_DURATION_MS = 4 * 60 * 1000 + 30 * 1000  # 4:30
+
 
 class SettingKey(StrEnum):
     ALLOW_NEW_USERS = "allow_new_users"
     GUEST_FEATURES_ENABLED = "guest_features_enabled"
     MAX_TRACKS_PER_USER = "max_tracks_per_user"
+    MAX_TRACK_DURATION_MS = "max_track_duration_ms"
     TRACKS_CLOSE_AT_TS = "tracks_close_at_ts"
     TRACKS_CLOSE_ANNOUNCED_FOR_TS = "tracks_close_announced_for_ts"
 

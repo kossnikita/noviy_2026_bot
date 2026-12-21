@@ -15,6 +15,8 @@ ADMIN_TOGGLE_MEDIA_CB = "admin:toggle_media"
 ADMIN_TRACKS_CB = "admin:tracks"
 ADMIN_LIMIT_SET_PREFIX = "admin:limit:set:"
 ADMIN_LIMIT_CUSTOM_CB = "admin:limit:custom"
+ADMIN_DURATION_SET_PREFIX = "admin:duration:set:"
+ADMIN_DURATION_CUSTOM_CB = "admin:duration:custom"
 ADMIN_CLOSE_SET_CB = "admin:close:set"
 ADMIN_CLOSE_CLEAR_CB = "admin:close:clear"
 ADMIN_BLACKLIST_CB = "admin:blacklist"
@@ -69,9 +71,15 @@ def build_admin_menu_keyboard() -> InlineKeyboardMarkup:
     return kb(*rows)
 
 
+def _duration_label(ms: int) -> str:
+    total_seconds = max(0, int(ms)) // 1000
+    return f"{total_seconds // 60}:{total_seconds % 60:02d}"
+
+
 def tracks_settings_keyboard(state: dict[str, Any]) -> InlineKeyboardMarkup:
     max_tracks = int(state.get("max_tracks") or 0)
     close_ts = state.get("close_ts")
+    max_duration_ms = int(state.get("max_duration_ms") or 0)
 
     preset_values = (0, 1, 3, 5)
     preset_row = []
@@ -91,6 +99,29 @@ def tracks_settings_keyboard(state: dict[str, Any]) -> InlineKeyboardMarkup:
             style="primary" if max_tracks == 10 else None,
         ),
         btn("✏️ Свой лимит", callback_data=ADMIN_LIMIT_CUSTOM_CB),
+    ]
+
+    duration_presets = (180, 240, 270, 300)
+    duration_preset_row = []
+    for value in duration_presets:
+        duration_preset_row.append(
+            btn(
+                _duration_label(value * 1000),
+                callback_data=f"{ADMIN_DURATION_SET_PREFIX}{value}",
+                style=(
+                    "primary"
+                    if max_duration_ms == value * 1000
+                    else None
+                ),
+            )
+        )
+    duration_custom_row = [
+        btn(
+            f"✏️ Своя длительность ({_duration_label(max_duration_ms)})"
+            if max_duration_ms > 0
+            else "✏️ Своя длительность",
+            callback_data=ADMIN_DURATION_CUSTOM_CB,
+        )
     ]
 
     if close_ts is not None:
@@ -113,6 +144,8 @@ def tracks_settings_keyboard(state: dict[str, Any]) -> InlineKeyboardMarkup:
     return kb(
         preset_row,
         second_row,
+        duration_preset_row,
+        duration_custom_row,
         close_row,
         [btn("⬅️ В админ-панель", callback_data=ADMIN_MENU_CB)],
     )

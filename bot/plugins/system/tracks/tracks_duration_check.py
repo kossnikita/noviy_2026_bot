@@ -1,22 +1,24 @@
-"""Scheduler for checking track durations.
+"""Startup check for track durations.
 
-Runs every hour and removes tracks longer than the maximum allowed duration.
-Notifies users whose tracks were removed.
+Runs once when the bot starts and removes tracks longer than the configured
+maximum duration. Notifies users whose tracks were removed.
 """
 
 import asyncio
 import logging
+from typing import Optional
 
 from aiogram import Bot
 
 from bot.integrations.spotify_client import SpotifyClient
 from bot.ui import esc
-from core.services import TracksService
+from core.constants import DEFAULT_MAX_TRACK_DURATION_MS
+from core.services import SettingsService, TracksService
 
 _LOG = logging.getLogger("tracks_duration_check")
 
-# Maximum track duration: 5 minutes 12 seconds = 312 seconds = 312000 ms
-MAX_TRACK_DURATION_MS = 5 * 60 * 1000 + 12 * 1000  # 312000 ms
+# Backward-compatible default: 4 minutes 30 seconds = 270000 ms.
+MAX_TRACK_DURATION_MS = DEFAULT_MAX_TRACK_DURATION_MS
 
 
 def _format_duration(ms: int) -> str:
@@ -27,42 +29,66 @@ def _format_duration(ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
+async def _resolve_max_duration_ms(
+    settings: Optional[SettingsService],
+    max_duration_ms: Optional[int],
+) -> int:
+    if max_duration_ms is not None:
+        return int(max_duration_ms)
+    if settings is not None:
+        try:
+            return int(
+                await asyncio.to_thread(
+                    settings.get_max_track_duration_ms
+                )
+            )
+        except Exception:
+            _LOG.exception("Failed to read max track duration setting")
+    return int(DEFAULT_MAX_TRACK_DURATION_MS)
+
+
 async def run_tracks_duration_check_scheduler(
     bot: Bot,
     tracks_repo: TracksService,
     spotify: SpotifyClient,
     *,
-    poll_seconds: float = 3600.0,  # 1 hour
+    settings: Optional[SettingsService] = None,
+    max_duration_ms: Optional[int] = None,
 ) -> None:
-    """Check track durations and remove tracks that exceed the limit."""
+    """Run the duration check once at bot startup."""
 
+    limit_ms = await _resolve_max_duration_ms(settings, max_duration_ms)
     _LOG.info(
-        "Tracks duration check scheduler started (interval=%.0fs, max_duration=%sms)",
-        poll_seconds,
-        MAX_TRACK_DURATION_MS,
+        "Tracks duration startup check started (max_duration=%sms)",
+        limit_ms,
     )
-
-    while True:
-        try:
-            await _check_track_durations(bot, tracks_repo, spotify)
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            _LOG.warning("Tracks duration check error: %s", e)
-
-        await asyncio.sleep(poll_seconds)
+    try:
+        await _check_track_durations(
+            bot,
+            tracks_repo,
+            spotify,
+            max_duration_ms=limit_ms,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        _LOG.warning("Tracks duration check error: %s", e)
 
 
 async def _check_track_durations(
     bot: Bot,
     tracks_repo: TracksService,
     spotify: SpotifyClient,
+    *,
+    max_duration_ms: Optional[int] = None,
 ) -> None:
     """Single pass: check all tracks and remove those that are too long."""
 
     if not spotify.is_configured():
         _LOG.debug("Spotify not configured, skipping duration check")
         return
+
+    limit_ms = int(max_duration_ms or DEFAULT_MAX_TRACK_DURATION_MS)
 
     try:
         all_tracks = await asyncio.to_thread(tracks_repo.list_all)
@@ -102,13 +128,13 @@ async def _check_track_durations(
 
             duration_ms = spotify_track.duration_ms
 
-            if duration_ms > MAX_TRACK_DURATION_MS:
+            if duration_ms > limit_ms:
                 _LOG.info(
                     "Track exceeds duration limit: %s - %s (%s, limit %s), user_id=%s",
                     track_artist,
                     track_name,
                     _format_duration(duration_ms),
-                    _format_duration(MAX_TRACK_DURATION_MS),
+                    _format_duration(limit_ms),
                     added_by,
                 )
 
@@ -131,7 +157,7 @@ async def _check_track_durations(
                     spotify_id,
                 )
 
-                max_duration_str = _format_duration(MAX_TRACK_DURATION_MS)
+                max_duration_str = _format_duration(limit_ms)
                 track_duration_str = _format_duration(duration_ms)
 
                 message_text = (

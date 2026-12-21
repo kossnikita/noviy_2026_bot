@@ -65,7 +65,10 @@ class Plugin:
             await asyncio.gather(
                 run_tracks_closure_scheduler(bot, self._ctx.services),
                 run_tracks_duration_check_scheduler(
-                    bot, self._tracks, self._spotify
+                    bot,
+                    self._tracks,
+                    self._spotify,
+                    settings=self._settings,
                 ),
             )
 

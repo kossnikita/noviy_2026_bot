@@ -26,6 +26,8 @@ from bot.routers.admin.guards import is_admin_callback, is_admin_message
 from bot.routers.admin.keyboards import (
     ADMIN_CLOSE_CLEAR_CB,
     ADMIN_CLOSE_SET_CB,
+    ADMIN_DURATION_CUSTOM_CB,
+    ADMIN_DURATION_SET_PREFIX,
     ADMIN_LIMIT_CUSTOM_CB,
     ADMIN_LIMIT_SET_PREFIX,
     ADMIN_MENU_CB,
@@ -37,6 +39,34 @@ from bot.routers.admin.time_utils import fmt_delta, parse_close_time
 from bot.ui import Card, btn, esc, kb, local_time_html, safe_answer, send_card
 
 logger = logging.getLogger("admin.tracks_close")
+
+
+def parse_duration_ms(value: str) -> Optional[int]:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    if ":" in raw:
+        parts = raw.split(":")
+        if len(parts) != 2:
+            return None
+        try:
+            minutes = int(parts[0])
+            seconds = int(parts[1])
+        except ValueError:
+            return None
+        if minutes < 0 or seconds < 0 or seconds >= 60:
+            return None
+        total = minutes * 60 + seconds
+        if total <= 0:
+            return None
+        return total * 1000
+    try:
+        seconds = int(raw)
+    except ValueError:
+        return None
+    if seconds <= 0:
+        return None
+    return seconds * 1000
 
 
 def register_tracks_close_handlers(
@@ -160,6 +190,115 @@ def register_tracks_close_handlers(
         await state.clear()
         await asyncio.to_thread(settings.set_max_tracks_per_user, value)
         await _show_tracks_card(cb, bot, answer_text="Лимит обновлён")
+
+    @router.callback_query(F.data.startswith(ADMIN_DURATION_SET_PREFIX))
+    async def tracks_duration_preset(
+        cb: CallbackQuery, state: FSMContext, bot: Bot
+    ) -> None:
+        if not is_admin_callback(cb, deps.admin_id):
+            await safe_answer(cb, "Недостаточно прав", show_alert=True)
+            return
+        if settings is None:
+            await safe_answer(
+                cb, "Репозиторий настроек недоступен.", show_alert=True
+            )
+            return
+        raw = (cb.data or "")[len(ADMIN_DURATION_SET_PREFIX) :]
+        try:
+            seconds = int(raw)
+        except ValueError:
+            await safe_answer(cb, "Неверные данные", show_alert=True)
+            return
+        if seconds <= 0:
+            await safe_answer(cb, "Значение должно быть больше нуля.")
+            return
+        await state.clear()
+        await asyncio.to_thread(
+            settings.set_max_track_duration_ms, seconds * 1000
+        )
+        logger.info(
+            "Max track duration set to %ss by admin_id=%s",
+            seconds,
+            deps.admin_id,
+        )
+        await _show_tracks_card(
+            cb, bot, answer_text="Длительность обновлена"
+        )
+
+    @router.callback_query(F.data == ADMIN_DURATION_CUSTOM_CB)
+    async def tracks_duration_custom(
+        cb: CallbackQuery, state: FSMContext, bot: Bot
+    ) -> None:
+        if not is_admin_callback(cb, deps.admin_id):
+            await safe_answer(cb, "Недостаточно прав", show_alert=True)
+            return
+        if settings is None or cb.message is None:
+            await safe_answer(
+                cb, "Репозиторий настроек недоступен.", show_alert=True
+            )
+            return
+        card = Card.from_message(bot, cb.message)
+        await state.set_state(AdminStates.waiting_duration)
+        await state.update_data(card=card_payload(card))
+        await card.edit(
+            "Отправьте максимальную длительность трека.\n"
+            "Форматы: 4:30 или 270 (в секундах).",
+            reply_markup=kb(
+                [btn("❌ Отмена", callback_data=ADMIN_TRACKS_CB)]
+            ),
+        )
+        await safe_answer(cb)
+
+    @router.message(
+        AdminStates.waiting_duration, F.chat.type == ChatType.PRIVATE
+    )
+    async def tracks_duration_input(
+        message: Message, state: FSMContext, bot: Bot
+    ) -> None:
+        if not is_admin_message(message, deps.admin_id):
+            return
+        if message.text and message.text.startswith("/"):
+            await state.clear()
+            raise SkipHandler
+        if settings is None:
+            await state.clear()
+            return
+        data = await state.get_data()
+        card = card_from_data(bot, data)
+        chat_id = int(message.chat.id)
+        duration_ms = parse_duration_ms(message.text or "")
+        if duration_ms is None:
+            prompt = (
+                "Не понял длительность. Примеры: 4:30 или 270 "
+                "(секунды)."
+            )
+            await edit_or_send_card(
+                bot,
+                chat_id,
+                card,
+                prompt,
+                reply_markup=kb(
+                    [btn("❌ Отмена", callback_data=ADMIN_TRACKS_CB)]
+                ),
+            )
+            return
+        await state.clear()
+        await asyncio.to_thread(
+            settings.set_max_track_duration_ms, duration_ms
+        )
+        logger.info(
+            "Max track duration set to %sms by admin_id=%s",
+            duration_ms,
+            deps.admin_id,
+        )
+        dash = await load_dashboard_state(deps)
+        await edit_or_send_card(
+            bot,
+            chat_id,
+            card,
+            tracks_settings_text(dash),
+            reply_markup=tracks_settings_markup(dash),
+        )
 
     @router.callback_query(F.data == ADMIN_LIMIT_CUSTOM_CB)
     async def tracks_limit_custom(

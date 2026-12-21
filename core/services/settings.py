@@ -8,7 +8,13 @@ from typing import Optional
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from core.constants import LockKey, OutboxJobKind, OutboxJobStatus, SettingKey
+from core.constants import (
+    DEFAULT_MAX_TRACK_DURATION_MS,
+    LockKey,
+    OutboxJobKind,
+    OutboxJobStatus,
+    SettingKey,
+)
 from core.db import Db
 from core.errors import ServiceError
 from core.models import Chat, DeliveryJob, Setting
@@ -133,6 +139,35 @@ class SettingsService:
         self.db.run_tx(_impl, keys=(LockKey.TRACKS,), retries=4)
         logger.info("Tracks limit set to %s", n)
         return n
+
+    def get_max_track_duration_ms(
+        self, fallback: int = DEFAULT_MAX_TRACK_DURATION_MS
+    ) -> int:
+        raw = (
+            self.get(
+                SettingKey.MAX_TRACK_DURATION_MS, str(fallback)
+            )
+            or str(fallback)
+        ).strip()
+        try:
+            value = int(raw)
+            if value > 0:
+                return value
+        except Exception:
+            pass
+        return int(fallback)
+
+    def set_max_track_duration_ms(self, value: int) -> int:
+        ms = int(value)
+        if ms <= 0:
+            raise ServiceError(422, "value must be > 0")
+
+        def _impl(s: Session) -> None:
+            upsert_setting(s, SettingKey.MAX_TRACK_DURATION_MS, str(ms))
+
+        self.db.run_tx(_impl, keys=(LockKey.TRACKS,), retries=4)
+        logger.info("Max track duration set to %s ms", ms)
+        return ms
 
     def get_tracks_close_ts(self) -> Optional[int]:
         value = self.get(SettingKey.TRACKS_CLOSE_AT_TS, "")

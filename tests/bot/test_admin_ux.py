@@ -403,3 +403,85 @@ async def test_blacklist_list_is_localized_and_escaped(
     assert "note &amp; more" in reply
     assert "добавлен" in reply
     assert "<tg-time" in reply
+
+
+@pytest.mark.asyncio
+async def test_tracks_max_duration_configured_via_admin_panel(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    dp = _dispatcher(services, admin_id)
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            30,
+            chat_id=600,
+            message_id=700,
+            user_id=admin_id,
+            data="tracks:admin",
+        ),
+    )
+    card = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, EditMessageText)
+    ][-1]
+    assert "Макс. длительность трека: 4:30" in card.text
+    assert any(
+        b.callback_data == "admin:duration:set:270"
+        for b in _buttons(card.reply_markup)
+    )
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            31,
+            chat_id=600,
+            message_id=700,
+            user_id=admin_id,
+            data="admin:duration:set:240",
+        ),
+    )
+    assert services.settings.get_max_track_duration_ms() == 240000
+    card = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, EditMessageText)
+    ][-1]
+    assert "Макс. длительность трека: 4:00" in card.text
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            32,
+            chat_id=600,
+            message_id=700,
+            user_id=admin_id,
+            data="admin:duration:custom",
+        ),
+    )
+    prompt = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, EditMessageText)
+    ][-1]
+    assert "максимальную длительность" in prompt.text
+
+    await dp.feed_update(
+        bot,
+        _message_update(
+            33,
+            chat_id=600,
+            user_id=admin_id,
+            text="3:15",
+        ),
+    )
+    assert services.settings.get_max_track_duration_ms() == 195000
+    card = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, EditMessageText)
+    ][-1]
+    assert "Макс. длительность трека: 3:15" in card.text
