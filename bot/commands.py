@@ -27,6 +27,7 @@ ADMIN_COMMANDS = (
     ("announce", "Объявление в группы"),
     ("tracks_close", "Закрыть изменения треков"),
     ("tracks_limit", "Лимит треков на пользователя"),
+    ("tracks_list", "Список треков с временем и автором"),
     ("blacklist_add", "ЧС: добавить тег"),
     ("blacklist_remove", "ЧС: удалить тег"),
     ("blacklist_list", "ЧС: список"),

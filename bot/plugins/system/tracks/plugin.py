@@ -88,4 +88,6 @@ class Plugin:
             settings=self._settings,
             admin_id=self._admin_id,
             fallback_max_tracks=self._max_tracks_per_user,
+            tracks=self._tracks,
+            users=self._ctx.services.users,
         )
