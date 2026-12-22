@@ -24,6 +24,7 @@ bot = [
     "requests>=2.34.2",
 ]
 dev = [
+    "httpx2>=2.18.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
 ]
@@ -31,3 +32,6 @@ dev = [
 [tool.uv]
 package = false
 default-groups = "all"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
