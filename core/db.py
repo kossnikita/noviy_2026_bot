@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Optional, TypeVar
+from typing import Any, Callable, Iterable, Optional, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy import create_engine, event, select
@@ -97,7 +97,7 @@ class _DbSession(Session):
 @dataclass
 class Db:
     engine: Engine
-    session_factory: sessionmaker[Session]
+    session_factory: sessionmaker[Any]
     connection_tracker: Optional[_ConnectionTracker] = field(
         default=None, repr=False, compare=False
     )

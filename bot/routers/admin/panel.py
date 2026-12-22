@@ -8,7 +8,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.enums import ChatType, ParseMode
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, CallbackQuery, Message
 
 from bot.routers.admin.dashboard import (
     AdminDeps,
@@ -38,7 +38,7 @@ logger = logging.getLogger("admin")
 
 
 def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
-    async def _dashboard_payload() -> tuple[str, object]:
+    async def _dashboard_payload() -> tuple[str, InlineKeyboardMarkup]:
         state = await load_dashboard_state(deps)
         return dashboard_text(state), dashboard_keyboard()
 

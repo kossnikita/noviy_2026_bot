@@ -8,6 +8,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import (
     CallbackQuery,
+    InaccessibleMessage,
     InlineKeyboardMarkup,
     LinkPreviewOptions,
     Message,
@@ -39,7 +40,9 @@ class Card:
         self.message_id = int(message_id)
 
     @classmethod
-    def from_message(cls, bot: Bot, message: Message) -> "Card":
+    def from_message(
+        cls, bot: Bot, message: Message | InaccessibleMessage
+    ) -> "Card":
         return cls(bot=bot, chat_id=message.chat.id, message_id=message.message_id)
 
     async def edit(

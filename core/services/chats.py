@@ -20,7 +20,6 @@ class ChatService:
         self.db = db
 
     def upsert_chat(self, chat_id: int, chat_type: str, title: Optional[str]) -> None:
-        from core.sqlutil import insert_on_conflict_do_nothing
 
         def _impl(s: Session) -> None:
             row_id = insert_on_conflict_do_nothing(
@@ -84,7 +83,10 @@ class ChatService:
             )
             if row_id is None:
                 raise ServiceError(409, "Chat already exists")
-            return s.get(Chat, int(chat_id))
+            row = s.get(Chat, int(chat_id))
+            if row is None:
+                raise ServiceError(500, "Failed to create chat")
+            return row
 
         return self.db.run_tx(_impl, keys=(f"chat:{int(chat_id)}",), retries=3)
 

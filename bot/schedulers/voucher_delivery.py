@@ -6,9 +6,6 @@ import logging
 from aiogram import Bot
 from aiogram.types import (
     BufferedInputFile,
-    CopyTextButton,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
 )
 
 from bot.ui import btn, esc, kb

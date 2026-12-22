@@ -18,12 +18,15 @@ class Plugin:
 
         @router.callback_query(F.data == f"{self.slug}:start")
         async def start_quiz(cb: CallbackQuery):
-            await cb.message.answer("Вопрос 1: Сколько будет 2+2?\nОтветьте цифрой.")
+            if isinstance(cb.message, Message):
+                await cb.message.answer(
+                    "Вопрос 1: Сколько будет 2+2?\nОтветьте цифрой."
+                )
             await cb.answer()
 
         @router.message(F.text.regexp(r"^[0-9]+$"), F.chat.type == ChatType.PRIVATE)
         async def handle_answer(message: Message):
-            if message.text.strip() == "4":
+            if message.text and message.text.strip() == "4":
                 await message.reply("Верно! Это просто демо.")
             else:
                 await message.reply("Неверно, попробуйте ещё.")
@@ -31,7 +34,10 @@ class Plugin:
     def register_admin(self, router: Router) -> None:
         @router.callback_query(F.data == f"{self.slug}:admin")
         async def admin_info(cb: CallbackQuery):
-            await cb.message.answer("Админка викторины (демо): пока без настроек.")
+            if isinstance(cb.message, Message):
+                await cb.message.answer(
+                    "Админка викторины (демо): пока без настроек."
+                )
             await cb.answer()
 
     def user_menu_button(self):

@@ -55,7 +55,6 @@ def _setup(db, admin_id: int):
     )
     plugin = Plugin(ctx)
     dp = Dispatcher()
-    router = Dispatcher  # placeholder to keep imports tidy
     from aiogram import Router
 
     r = Router()

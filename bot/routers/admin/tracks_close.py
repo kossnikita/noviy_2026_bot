@@ -10,7 +10,7 @@ from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, CallbackQuery, Message
 
 from bot.plugins.system.tracks.ui import TRACKS_ADMIN_CB
 from bot.routers.admin.dashboard import (
@@ -30,13 +30,12 @@ from bot.routers.admin.keyboards import (
     ADMIN_DURATION_SET_PREFIX,
     ADMIN_LIMIT_CUSTOM_CB,
     ADMIN_LIMIT_SET_PREFIX,
-    ADMIN_MENU_CB,
     ADMIN_TRACKS_CB,
     tracks_close_confirm_kb,
 )
 from bot.routers.admin.states import AdminStates
 from bot.routers.admin.time_utils import fmt_delta, parse_close_time
-from bot.ui import Card, btn, esc, kb, local_time_html, safe_answer, send_card
+from bot.ui import Card, btn, esc, kb, local_time_html, safe_answer
 
 logger = logging.getLogger("admin.tracks_close")
 
@@ -74,7 +73,7 @@ def register_tracks_close_handlers(
 ) -> None:
     settings = deps.settings
 
-    async def _tracks_card_payload() -> tuple[str, object]:
+    async def _tracks_card_payload() -> tuple[str, InlineKeyboardMarkup]:
         dash = await load_dashboard_state(deps)
         return tracks_settings_text(dash), tracks_settings_markup(dash)
 

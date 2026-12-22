@@ -28,7 +28,7 @@ def insert_on_conflict_do_nothing(
     else:  # pragma: no cover - fallback for other dialects
         from sqlalchemy import insert as dialect_insert
 
-    stmt = dialect_insert(table).values(**values)
+    stmt: Any = dialect_insert(table).values(**values)
     if hasattr(stmt, "on_conflict_do_nothing"):
         if index_elements:
             stmt = stmt.on_conflict_do_nothing(index_elements=list(index_elements))

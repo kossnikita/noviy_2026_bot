@@ -256,7 +256,10 @@ class UserService:
             )
             if row_id is None:
                 raise ServiceError(409, "User already exists")
-            return s.get(User, int(user_id))
+            row = s.get(User, int(user_id))
+            if row is None:
+                raise ServiceError(500, "Failed to create user")
+            return row
 
         return self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
 
@@ -320,7 +323,7 @@ class UserService:
                 .where(func.lower(User.username) == uname)
                 .values(is_blacklisted=True, last_active=utcnow())
             )
-            return int(res.rowcount or 0)
+            return int(getattr(res, "rowcount", 0) or 0)
 
         return self.db.run_tx(_impl, keys=(f"username:{uname}",), retries=4)
 

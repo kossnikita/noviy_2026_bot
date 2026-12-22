@@ -15,7 +15,6 @@ from bot.plugins.system.tracks.deps import TracksDeps
 from bot.plugins.system.tracks.flow import (
     arm_card_timeout,
     arm_query_timeout,
-    card_from_data,
     card_payload,
     edit_or_send,
 )
@@ -32,7 +31,6 @@ from bot.plugins.system.tracks.ui import (
     TRACKS_PICK_PREFIX,
     WAIT_CONFIRM_TIMEOUT_S,
     busy_keyboard,
-    candidates_keyboard,
     closed_text,
     confirm_keyboard,
     confirm_text,
@@ -41,7 +39,7 @@ from bot.plugins.system.tracks.ui import (
     prompt_keyboard,
     result_keyboard,
 )
-from bot.ui import Card, btn, esc, kb, safe_answer, send_card
+from bot.ui import Card, esc, safe_answer, send_card
 
 _LOG = logging.getLogger("tracks")
 

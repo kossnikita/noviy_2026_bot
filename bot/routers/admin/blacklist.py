@@ -3,20 +3,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Optional
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, CallbackQuery, Message
 
 from bot.routers.admin.dashboard import (
     AdminDeps,
     edit_or_send_card,
-    load_dashboard_state,
-    dashboard_text,
-    dashboard_keyboard,
 )
 from bot.routers.admin.guards import is_admin_callback, is_admin_message
 from bot.routers.admin.keyboards import (
@@ -42,7 +38,7 @@ def register_blacklist_handlers(
     users = deps.users
     blacklist = deps.blacklist
 
-    async def _list_payload() -> tuple[str, object]:
+    async def _list_payload() -> tuple[str, InlineKeyboardMarkup]:
         if blacklist is None:
             return "Репозиторий чёрного списка недоступен.", kb(
                 [btn("⬅️ В админ-панель", callback_data=ADMIN_MENU_CB)]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 import logging
 from datetime import datetime
 from typing import Optional
@@ -66,7 +67,7 @@ class BlacklistService:
                 .where(func.lower(User.username) == tag_norm)
                 .values(is_blacklisted=True, last_active=utcnow())
             )
-            return int(res.rowcount or 0)
+            return int(getattr(res, "rowcount", 0) or 0)
 
         updated = self.db.run_tx(_impl, keys=(f"username:{tag_norm}",), retries=4)
         logger.info("Blacklist add tag=@%s updated_users=%s", tag_norm, updated)
@@ -83,14 +84,14 @@ class BlacklistService:
         self.db.run_tx(_impl, keys=(f"username:{tag_norm}",), retries=4)
         logger.info("Blacklist remove tag=@%s", tag_norm)
 
-    def list(self) -> list[tuple[str, Optional[str], datetime]]:
+    def list(self) -> builtins.list[tuple[str, Optional[str], datetime]]:
         with self.db.session() as s:
             stmt = select(
                 Blacklist.tag, Blacklist.note, Blacklist.created_at
             ).order_by(Blacklist.created_at.desc())
             return [(t, n, c) for t, n, c in s.execute(stmt).all()]
 
-    def list_entries(self, limit: int = 100, offset: int = 0) -> list[Blacklist]:
+    def list_entries(self, limit: int = 100, offset: int = 0) -> builtins.list[Blacklist]:
         with self.db.session() as s:
             stmt = (
                 select(Blacklist)
@@ -127,7 +128,10 @@ class BlacklistService:
             )
             if row_id is None:
                 raise ServiceError(409, "Tag already exists")
-            return s.get(Blacklist, key)
+            row = s.get(Blacklist, key)
+            if row is None:
+                raise ServiceError(500, "Failed to create tag")
+            return row
 
         return self.db.run_tx(_impl, keys=(f"username:{key}",), retries=3)
 

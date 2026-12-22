@@ -70,7 +70,7 @@ def create_app(
     register_middlewares(app)
     register_error_handlers(app)
 
-    if db is not None:
+    if db is not None and services is not None:
         app.state.db = db
         app.state.services = services
         app.state.player = services.player

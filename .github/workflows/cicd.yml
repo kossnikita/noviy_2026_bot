@@ -32,6 +32,14 @@ jobs:
         run: |
           uv sync --locked --all-groups
 
+      - name: Run ruff
+        run: |
+          uv run --no-sync ruff check .
+
+      - name: Run ty
+        run: |
+          uv run --no-sync ty check
+
       - name: Run tests
         run: |
           uv run --no-sync pytest -q

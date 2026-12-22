@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Protocol
 
-from core.env import get_env
 
 logger = logging.getLogger("core.storage")
 
@@ -310,7 +309,7 @@ def build_storage_from_env(
     *,
     environ: Optional[Mapping[str, str]] = None,
     client_factory: Optional[Callable[[S3Config], object]] = None,
-    local_storage_factory: Optional[Callable[[Path], MediaStorage]] = None,
+    local_storage_factory: Optional[Callable[..., MediaStorage]] = None,
 ) -> MediaStorage:
     env = os.environ if environ is None else environ
     backend = (_env_value("STORAGE_BACKEND", "local", env) or "local").lower()

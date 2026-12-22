@@ -144,7 +144,10 @@ class PrizeService:
             )
             if row_id is None:
                 raise ServiceError(409, "Prize already exists")
-            return s.get(Prize, row_id)
+            row = s.get(Prize, row_id)
+            if row is None:
+                raise ServiceError(500, "Failed to create prize")
+            return row
 
         return self.db.run_tx(_impl, keys=(f"prize:{key}",), retries=4)
 

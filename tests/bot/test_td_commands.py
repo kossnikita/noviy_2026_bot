@@ -7,12 +7,10 @@ from aiogram.types import Update
 
 from bot.config import Config
 from bot.context import BotContext
-from bot.plugins.system.td import plugin as td_plugin_module
 from bot.plugins.system.td.plugin import Plugin
 from bot.schedulers.td_shown import process_td_media_shown
 from core.context import build_services
 from core.models import Photo
-from core.services.common import utcnow
 
 
 def _ctx(db, admin_id: int) -> BotContext:

@@ -8,8 +8,7 @@ from typing import Optional
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import Command
-from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import InlineKeyboardMarkup, CallbackQuery, Message
 
 from bot.plugins.system.tracks.deps import TracksDeps
 from bot.plugins.system.tracks.flow import edit_or_send
@@ -55,7 +54,7 @@ async def _load_page(
     }
 
 
-def _render_payload(state: dict) -> tuple[str, object]:
+def _render_payload(state: dict) -> tuple[str, InlineKeyboardMarkup]:
     text = my_tracks_text(
         rows=state["rows"],
         total=state["total"],

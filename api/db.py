@@ -1,6 +1,6 @@
 """Database layer (SQLAlchemy + Alembic) compatibility facade."""
 
-from core.db import Db
+from core.db import Db, create_db
 from core.repos import BlacklistRepo, ChatRepo, SettingsRepo, SpotifyTracksRepo, UserRepo
 from core.startup import init_database
 

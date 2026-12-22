@@ -70,7 +70,7 @@ def arm_card_timeout(
     chat_id: int,
     user_id: int,
     card: Optional[Card],
-    expected_state: str,
+    expected_state: str | None,
     timeout_s: int,
 ) -> None:
     key = (int(chat_id), int(user_id))

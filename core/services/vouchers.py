@@ -176,6 +176,8 @@ class VoucherService:
                     raise ServiceError(404, "Voucher not found")
                 raise ServiceError(400, "Voucher has no remaining games")
             v = s.get(Voucher, int(voucher_id))
+            if v is None:
+                raise ServiceError(500, "Failed to update voucher")
             return v
 
         return self.db.run_tx(

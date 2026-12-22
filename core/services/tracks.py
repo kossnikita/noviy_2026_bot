@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.constants import LockKey, SettingKey
@@ -287,7 +288,10 @@ class TracksService:
             )
             if row_id is None:
                 raise ServiceError(409, "Track already exists")
-            return s.get(SpotifyTrack, row_id)
+            row = s.get(SpotifyTrack, row_id)
+            if row is None:
+                raise ServiceError(500, "Failed to create track")
+            return row
 
         obj = self.db.run_tx(_impl, keys=(LockKey.TRACKS,), retries=4)
         self._notify_changed()
@@ -345,7 +349,7 @@ class TracksService:
                     SpotifyTrack.spotify_id == spotify_id,
                 )
             )
-            return int(res.rowcount or 0)
+            return int(getattr(res, "rowcount", 0) or 0)
 
         deleted = self.db.run_tx(_impl, keys=(LockKey.TRACKS,), retries=4)
         if deleted:
@@ -370,7 +374,7 @@ class TracksService:
             if expected_spotify_id is not None:
                 stmt = stmt.where(SpotifyTrack.spotify_id == expected_spotify_id)
             res = s.execute(stmt)
-            return int(res.rowcount or 0)
+            return int(getattr(res, "rowcount", 0) or 0)
 
         deleted = self.db.run_tx(_impl, keys=(LockKey.TRACKS,), retries=4)
         if deleted:

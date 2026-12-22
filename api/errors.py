@@ -7,11 +7,13 @@ from core.errors import ServiceError
 
 
 async def service_error_handler(
-    request: Request, exc: ServiceError
+    request: Request, exc: Exception
 ) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code, content={"detail": exc.detail}
-    )
+    if isinstance(exc, ServiceError):
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.detail}
+        )
+    return JSONResponse(status_code=500, content={"detail": "Internal error"})
 
 
 def register_error_handlers(app: FastAPI) -> None:

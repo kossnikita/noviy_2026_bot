@@ -168,7 +168,7 @@ async def run_runtime(
             access_log=False,
         )
         server = uvicorn.Server(config)
-        server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+        setattr(server, "install_signal_handlers", lambda: None)
 
         server_task = asyncio.create_task(
             server.serve(), name="uvicorn-server"

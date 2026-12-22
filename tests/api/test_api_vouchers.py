@@ -164,7 +164,6 @@ def test_voucher_code_reuse_prefers_available_vouchers():
     # Create a voucher with 2 games
     r1 = c.post("/slot/voucher", json={"user_id": 501, "total_games": 2})
     v1 = r1.json()
-    code1 = v1["code"]
     v1_id = v1["id"]
 
     # Play 1 game (1 remaining)
@@ -186,7 +185,6 @@ def test_exhausted_voucher_code_reuse():
     # Create and exhaust a voucher
     r1 = c.post("/slot/voucher", json={"user_id": 601, "total_games": 1})
     v1 = r1.json()
-    code1 = v1["code"]
     v1_id = v1["id"]
     c.put(f"/slot/voucher/{v1_id}/play")
 
@@ -244,7 +242,6 @@ def test_list_vouchers_by_user_id():
     r2 = c.post("/slot/voucher", json={"user_id": 902, "total_games": 3})
     assert r2.status_code == 201
     v2 = r2.json()
-    v2_id = v2["id"]
 
     # List vouchers for user 901
     r_list = c.get("/slot/voucher?user_id=901")

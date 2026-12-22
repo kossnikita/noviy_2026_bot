@@ -97,7 +97,8 @@ def _coerce_import_item(raw: Any) -> MediaImportItem:
     if isinstance(raw, Mapping):
         getter = raw.get
     else:
-        getter = lambda key, default=None: getattr(raw, key, default)  # type: ignore[assignment]
+        def getter(key, default=None):
+            return getattr(raw, key, default)
     return MediaImportItem(
         file_path=str(getter("file_path", "") or ""),
         file_unique_id=getter("file_unique_id", None),
@@ -317,7 +318,7 @@ class PhotoService:
     ) -> MediaImportResult:
         unique_id_raw = str(item.file_unique_id or "").strip()
         unique_id = unique_id_raw or None
-        result_kwargs = {
+        result_kwargs: dict[str, Any] = {
             "message_id": item.message_id,
             "file_unique_id": unique_id,
             "media_type": item.media_type,
@@ -588,7 +589,10 @@ class PhotoService:
                 if existing is not None:
                     return existing
                 raise ServiceError(409, "Photo already exists")
-            return s.get(Photo, row_id)
+            row = s.get(Photo, row_id)
+            if row is None:
+                raise ServiceError(500, "Failed to create photo")
+            return row
 
         try:
             return self.db.run_tx(
@@ -651,7 +655,10 @@ class PhotoService:
             )
             if row_id is None:
                 raise ServiceError(409, "Photo already exists")
-            return s.get(Photo, row_id)
+            row = s.get(Photo, row_id)
+            if row is None:
+                raise ServiceError(500, "Failed to create photo")
+            return row
 
         return self.db.run_tx(
             _impl, keys=(f"photo:{clean_name}",), retries=3

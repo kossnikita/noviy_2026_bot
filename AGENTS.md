@@ -38,6 +38,10 @@ Party contests Telegram bot with a FastAPI backend. A single Python process (`co
 # Install all dependency groups with Python 3.15
 uv sync
 
+# Run linter and type checker
+uv run ruff check .
+uv run ty check
+
 # Run the test suite
 uv run pytest -q
 
@@ -110,4 +114,4 @@ API auth middleware protects endpoints except documented public routes (for exam
 - Run `uv run pytest -q` before finishing changes.
 - `tests/api/test_openapi_sync.py` compares a canonical fingerprint of `openapi.json` with `create_app().openapi()`; regenerate the file if it fails after intentional API changes.
 - Tests use injected in-memory SQLite fixtures and fakes; avoid requiring real Telegram, Spotify or network access. Concurrency tests use temporary file-backed SQLite databases.
-- No linter or type checker is configured. For overlay changes, run `npm test` and `npm run build` in `api/overlay/`.
+- Run `uv run ruff check .` and `uv run ty check` along with the test suite. For overlay changes, run `npm test` and `npm run build` in `api/overlay/`.

@@ -12,6 +12,11 @@ from typing import Any
 
 
 class PlayerServiceCompatMixin:
+    _state_lock: Any
+    _hub: Any
+    _spotify_coordinator: Any
+    _state: Any
+
     @property
     def lock(self) -> asyncio.Lock:
         return self._state_lock
