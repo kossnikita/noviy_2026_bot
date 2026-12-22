@@ -20,6 +20,10 @@ async def max_tracks_per_user(
     )
 
 
+async def max_track_duration_ms(settings: SettingsService) -> int:
+    return await asyncio.to_thread(settings.get_max_track_duration_ms)
+
+
 async def get_tracks_close_ts(
     settings: SettingsService,
 ) -> Optional[int]:

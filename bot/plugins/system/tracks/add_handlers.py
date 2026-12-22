@@ -36,6 +36,7 @@ from bot.plugins.system.tracks.ui import (
     closed_text,
     confirm_keyboard,
     confirm_text,
+    format_duration,
     navigate_keyboard,
     prompt_keyboard,
     result_keyboard,
@@ -261,6 +262,30 @@ def register_add_handlers(router: Router, deps: TracksDeps) -> None:
         chat_id = int(cb.message.chat.id)
         user_id = int(cb.from_user.id)
         deps.timeouts.cancel((chat_id, user_id))
+
+        duration_ms = int(candidate.get("duration_ms") or 0)
+        max_duration_ms = await deps.max_duration_ms()
+        if duration_ms > max_duration_ms:
+            await state.clear()
+            artist = esc(candidate.get("artist") or "—")
+            name = esc(candidate.get("name") or "—")
+            duration_text = format_duration(duration_ms)
+            max_duration_text = format_duration(max_duration_ms)
+            await card.edit(
+                "❌ <b>Трек слишком длинный</b>\n\n"
+                f"<b>{artist}</b> — <b>{name}</b>\n"
+                f"Длительность: {duration_text} · "
+                f"максимум: {max_duration_text}.\n\n"
+                "Выберите другой трек.",
+                reply_markup=navigate_keyboard(),
+            )
+            await safe_answer(
+                cb,
+                f"Трек слишком длинный: максимум {max_duration_text}",
+                show_alert=True,
+            )
+            return
+
         await state.set_state(TrackStates.waiting_confirm)
         await state.update_data(
             candidate=candidate,
@@ -309,6 +334,33 @@ def register_add_handlers(router: Router, deps: TracksDeps) -> None:
         chat_id = int(cb.message.chat.id) if cb.message else int(cb.from_user.id)
         user_id = int(cb.from_user.id)
         deps.timeouts.cancel((chat_id, user_id))
+
+        duration_ms = int(candidate.get("duration_ms") or 0)
+        max_duration_ms = await deps.max_duration_ms()
+        if duration_ms > max_duration_ms:
+            await state.clear()
+            artist = esc(candidate.get("artist") or "—")
+            name = esc(candidate.get("name") or "—")
+            duration_text = format_duration(duration_ms)
+            max_duration_text = format_duration(max_duration_ms)
+            await edit_or_send(
+                bot,
+                chat_id,
+                card,
+                "❌ <b>Трек слишком длинный</b>\n\n"
+                f"<b>{artist}</b> — <b>{name}</b>\n"
+                f"Длительность: {duration_text} · "
+                f"максимум: {max_duration_text}.\n\n"
+                "Выберите другой трек.",
+                reply_markup=navigate_keyboard(),
+            )
+            await safe_answer(
+                cb,
+                f"Трек слишком длинный: максимум {max_duration_text}",
+                show_alert=True,
+            )
+            return
+
         await safe_answer(cb, "Добавляю…")
 
         if card is not None:

@@ -7,6 +7,7 @@ from bot.integrations.spotify_client import SpotifyClient
 from bot.plugins.system.tracks.access import (
     get_tracks_close_ts,
     is_tracks_closed,
+    max_track_duration_ms,
     max_tracks_per_user,
 )
 from bot.state_timeouts import StateTimeoutRegistry
@@ -28,6 +29,9 @@ class TracksDeps:
         return await max_tracks_per_user(
             self.settings, self.fallback_max_tracks
         )
+
+    async def max_duration_ms(self) -> int:
+        return await max_track_duration_ms(self.settings)
 
     async def get_close_ts(self) -> Optional[int]:
         return await get_tracks_close_ts(self.settings)

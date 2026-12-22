@@ -376,3 +376,73 @@ async def test_my_tracks_pagination_confirm_delete_and_closed_state(
         if isinstance(r.method, AnswerCallbackQuery)
     ]
     assert answers and "Закрыто" in (answers[-1].text or "")
+
+
+@pytest.mark.asyncio
+async def test_too_long_candidate_shows_error_without_confirmation(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    fake = FakeSpotify(
+        [
+            SpotifyTrack(
+                spotify_id="too-long",
+                name="Long Song",
+                artist="Artist",
+                url="https://open.spotify.com/track/too-long",
+                duration_ms=271000,
+            )
+        ]
+    )
+    dp = _setup(services, admin_id, fake)
+
+    await dp.feed_update(bot, _message_update(1, 300, 300, "/track"))
+    prompt_id = _last_sent_message_id(session, 300)
+    await dp.feed_update(bot, _message_update(2, 300, 300, "long song"))
+    edit = [
+        r.method for r in session.requests if isinstance(r.method, EditMessageText)
+    ][-1]
+    pick_button = next(
+        b
+        for b in _buttons(edit.reply_markup)
+        if (b.callback_data or "").startswith("track:pick:")
+    )
+    token = pick_button.callback_data.split(":")[2]
+    before = len(session.requests)
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            3, 300, 300, prompt_id, f"track:pick:{token}:0"
+        ),
+    )
+
+    new_requests = session.requests[before:]
+    edits = [
+        r.method
+        for r in new_requests
+        if isinstance(r.method, EditMessageText)
+    ]
+    assert edits
+    text = edits[-1].text
+    assert edits[-1].message_id == prompt_id
+    assert "Трек слишком длинный" in text
+    assert "4:31" in text
+    assert "4:30" in text
+    assert "Проверьте трек" not in text
+    buttons = _buttons(edits[-1].reply_markup)
+    assert not any(
+        (b.callback_data or "").startswith("track:add:") for b in buttons
+    )
+    assert any(b.callback_data == "tracks:menu" for b in buttons)
+    alerts = [
+        r.method
+        for r in new_requests
+        if isinstance(r.method, AnswerCallbackQuery)
+    ]
+    assert any(
+        a.show_alert and "слишком длинный" in (a.text or "")
+        for a in alerts
+    )
+    assert services.tracks.count_by_user(300) == 0
