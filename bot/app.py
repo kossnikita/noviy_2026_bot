@@ -16,6 +16,9 @@ from bot.middlewares.clear_tracks_wait_on_command import (
     ClearTracksWaitOnCommandMiddleware,
 )
 from bot.middlewares.command_logging import CommandLoggingMiddleware
+from bot.middlewares.guest_payments_commands import (
+    ClearGuestPaymentsWaitOnCommandMiddleware,
+)
 from bot.middlewares.network_error_handler import NetworkErrorMiddleware
 from bot.middlewares.registration_required import RegistrationRequiredMiddleware
 from bot.plugins.loader import registry
@@ -47,6 +50,7 @@ def setup_dispatcher(ctx: BotContext) -> Dispatcher:
     dp.error.middleware(NetworkErrorMiddleware())
     dp.message.middleware(CommandLoggingMiddleware())
     dp.message.middleware(ClearTracksWaitOnCommandMiddleware())
+    dp.message.middleware(ClearGuestPaymentsWaitOnCommandMiddleware())
     dp.message.middleware(RegistrationRequiredMiddleware(users))
     dp.message.middleware(ActivityMiddleware(users))
     dp.callback_query.middleware(ActivityMiddleware(users))

@@ -38,6 +38,21 @@ def _instantiate_plugin(plugin_cls: Any, ctx: Any) -> Any:
         return plugin_cls(ctx)
 
 
+async def _keep_oneshot_task_alive(task: asyncio.Task[None]) -> None:
+    """Run a startup cleanup task and stay alive until runtime shutdown."""
+    try:
+        await task
+        await asyncio.Event().wait()
+    except asyncio.CancelledError:
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        raise
+
+
 class PluginRegistry:
     def __init__(self):
         self.plugins: List[ContestPlugin] = []
@@ -134,6 +149,11 @@ class PluginRegistry:
             except Exception:
                 continue
             if isinstance(task, asyncio.Task):
+                if getattr(plugin, "oneshot_start_task", False):
+                    task = asyncio.create_task(
+                        _keep_oneshot_task_alive(task),
+                        name=task.get_name(),
+                    )
                 tasks.append(task)
         return tasks
 

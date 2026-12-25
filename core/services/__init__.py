@@ -3,6 +3,12 @@
 from core.errors import ServiceError
 from core.services.blacklist import BlacklistService
 from core.services.chats import ChatService
+from core.services.guest_payments import (
+    AttachSecondUserResult,
+    GuestPaymentRecordResult,
+    GuestPaymentService,
+    GuestPaymentSummary,
+)
 from core.services.outbox import (
     DeliveryJobData,
     OutboxService,
@@ -43,6 +49,10 @@ __all__ = [
     "ServiceError",
     "UserService",
     "ChatService",
+    "GuestPaymentService",
+    "GuestPaymentRecordResult",
+    "AttachSecondUserResult",
+    "GuestPaymentSummary",
     "BlacklistService",
     "SettingsService",
     "TracksService",

@@ -12,12 +12,14 @@ class SettingKey(StrEnum):
     MAX_TRACK_DURATION_MS = "max_track_duration_ms"
     TRACKS_CLOSE_AT_TS = "tracks_close_at_ts"
     TRACKS_CLOSE_ANNOUNCED_FOR_TS = "tracks_close_announced_for_ts"
+    GUEST_PAYMENT_REMINDER_LAST_DATE = "guest_payment_reminder_last_date"
 
 
 class OutboxJobKind(StrEnum):
     VOUCHER_DM = "voucher_dm"
     TRACKS_CLOSE_ANNOUNCE = "tracks_close_announce"
     TD_MEDIA_SHOWN = "td_media_shown"
+    GUEST_PAYMENT_REMINDER = "guest_payment_reminder"
 
 
 class OutboxJobStatus(StrEnum):

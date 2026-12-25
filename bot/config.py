@@ -18,6 +18,10 @@ class Config:
     spotify_client_secret: str = ""
     event_timezone: str = "UTC"
     telegram_api_base_url: str = DEFAULT_TELEGRAM_API_BASE_URL
+    guest_fee_amount: str = ""
+    guest_fee_currency: str = "KZT"
+    guest_fee_tolerance_percent: str = "10"
+    guest_fee_reminder_time: str = ""
 
 
 def load_config() -> Config:
@@ -36,4 +40,10 @@ def load_config() -> Config:
             get_env("TELEGRAM_API_BASE_URL")
             or DEFAULT_TELEGRAM_API_BASE_URL
         ),
+        guest_fee_amount=get_env("GUEST_FEE_AMOUNT") or "",
+        guest_fee_currency=get_env("GUEST_FEE_CURRENCY") or "KZT",
+        guest_fee_tolerance_percent=(
+            get_env("GUEST_FEE_TOLERANCE_PERCENT") or "10"
+        ),
+        guest_fee_reminder_time=get_env("GUEST_FEE_REMINDER_TIME") or "",
     )

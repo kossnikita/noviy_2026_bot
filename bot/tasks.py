@@ -5,6 +5,11 @@ import asyncio
 from aiogram import Bot
 
 from bot.context import BotContext
+from bot.schedulers.guest_payment_reminders import (
+    log_reminders_disabled,
+    resolve_reminder_target_time,
+    run_guest_payment_reminders,
+)
 from bot.schedulers.td_shown import run_td_shown_sync
 from bot.schedulers.vouchers_sync import run_voucher_sync
 from bot.plugins.loader import registry
@@ -26,6 +31,20 @@ def start_bot_background_tasks(bot: Bot, ctx: BotContext) -> list[asyncio.Task]:
             name="td-shown-sync",
         )
     )
+    target_time, problem = resolve_reminder_target_time(ctx.config)
+    if target_time is None:
+        log_reminders_disabled(problem)
+    else:
+        tasks.append(
+            asyncio.create_task(
+                run_guest_payment_reminders(
+                    bot=bot,
+                    services=ctx.services,
+                    config=ctx.config,
+                ),
+                name="guest-payment-reminders",
+            )
+        )
     return tasks
 
 

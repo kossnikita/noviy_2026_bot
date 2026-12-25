@@ -10,6 +10,7 @@ from core.player import PlayerService
 from core.services import (
     BlacklistService,
     ChatService,
+    GuestPaymentService,
     OutboxService,
     PhotoService,
     PrizeService,
@@ -29,6 +30,7 @@ class Services:
     db: Db
     users: UserService
     chats: ChatService
+    guest_payments: GuestPaymentService
     blacklist: BlacklistService
     settings: SettingsService
     tracks: TracksService
@@ -69,6 +71,7 @@ def build_services(
         db=db,
         users=UserService(db),
         chats=ChatService(db),
+        guest_payments=GuestPaymentService(db),
         blacklist=BlacklistService(db),
         settings=SettingsService(db),
         tracks=tracks,

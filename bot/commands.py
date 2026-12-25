@@ -24,6 +24,7 @@ USER_COMMANDS = (
 
 ADMIN_COMMANDS = (
     ("admin", "Админ-панель"),
+    ("payments", "Оплаты гостей"),
     ("announce", "Объявление в группы"),
     ("tracks_close", "Закрыть изменения треков"),
     ("tracks_limit", "Лимит треков на пользователя"),

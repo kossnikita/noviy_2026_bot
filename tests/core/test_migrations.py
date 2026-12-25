@@ -265,3 +265,107 @@ def test_migration_0004_adds_td_tables_and_media_fields(
         command.upgrade(cfg, "head")
     finally:
         db.engine.dispose()
+
+
+def test_migration_0005_adds_guest_payments_tables(tmp_path, monkeypatch):
+    db_path = tmp_path / "guest_mig.sqlite3"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("DATABASE_URL", "")
+
+    cfg = _alembic_cfg()
+    command.upgrade(cfg, "20261220_0004")
+
+    db = create_db(database_url="", db_path=str(db_path))
+    try:
+        command.upgrade(cfg, "head")
+        insp = inspect(db.engine)
+        assert "guest_payments" in insp.get_table_names()
+        assert "guest_payment_ui_messages" in insp.get_table_names()
+        payment_cols = {
+            c["name"]: c for c in insp.get_columns("guest_payments")
+        }
+        for name in (
+            "id",
+            "user_id",
+            "second_user_id",
+            "amount_minor",
+            "currency",
+            "guests_covered",
+            "source",
+            "payer_details",
+            "created_by",
+            "created_at",
+            "cancelled_at",
+            "cancelled_by",
+        ):
+            assert name in payment_cols
+        assert payment_cols["second_user_id"]["nullable"] is True
+        ui_cols = {
+            c["name"]: c
+            for c in insp.get_columns("guest_payment_ui_messages")
+        }
+        for name in (
+            "id",
+            "admin_id",
+            "chat_id",
+            "message_id",
+            "kind",
+            "attempts",
+            "last_error",
+            "created_at",
+        ):
+            assert name in ui_cols
+        payment_indexes = {
+            idx["name"]: idx for idx in insp.get_indexes("guest_payments")
+        }
+        assert payment_indexes["uq_guest_payments_active_user"]["unique"]
+        assert payment_indexes["uq_guest_payments_active_second_user"][
+            "unique"
+        ]
+        ui_indexes = {
+            idx["name"]: idx
+            for idx in insp.get_indexes("guest_payment_ui_messages")
+        }
+        assert ui_indexes["uq_guest_payment_ui_messages_chat_message"][
+            "unique"
+        ]
+
+        # Partial uniqueness: only active rows conflict.
+        with db.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO guest_payments "
+                    "(user_id, amount_minor, currency, guests_covered, source, "
+                    "created_at) VALUES (1, 500000, 'KZT', 1, 'manual', "
+                    "CURRENT_TIMESTAMP)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO guest_payments "
+                    "(user_id, amount_minor, currency, guests_covered, source, "
+                    "created_at, cancelled_at) VALUES (1, 500000, 'KZT', 1, "
+                    "'manual', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                )
+            )
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO guest_payments "
+                        "(user_id, amount_minor, currency, guests_covered, "
+                        "source, created_at) VALUES "
+                        "(1, 500000, 'KZT', 1, 'manual', CURRENT_TIMESTAMP)"
+                    )
+                )
+            raise AssertionError("active partial unique index did not work")
+        except IntegrityError:
+            pass
+
+        command.downgrade(cfg, "20261220_0004")
+        insp = inspect(db.engine)
+        assert "guest_payments" not in insp.get_table_names()
+        assert "guest_payment_ui_messages" not in insp.get_table_names()
+        command.upgrade(cfg, "head")
+    finally:
+        db.engine.dispose()

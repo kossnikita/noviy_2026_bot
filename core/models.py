@@ -17,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    text,
     true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -330,5 +331,95 @@ class DeliveryJob(Base):
         DateTime, nullable=False, server_default=func.current_timestamp()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+
+class GuestPayment(Base):
+    """Confirmed guest payment for one or two party guests."""
+
+    __tablename__ = "guest_payments"
+    __table_args__ = (
+        CheckConstraint(
+            "guests_covered IN (1, 2)",
+            name="ck_guest_payments_guests_covered",
+        ),
+        CheckConstraint(
+            "second_user_id IS NULL OR "
+            "(guests_covered = 2 AND second_user_id <> user_id)",
+            name="ck_guest_payments_second_user",
+        ),
+        CheckConstraint(
+            "source IN ('pdf', 'manual')",
+            name="ck_guest_payments_source",
+        ),
+        Index("ix_guest_payments_user_id", "user_id"),
+        Index("ix_guest_payments_second_user_id", "second_user_id"),
+        Index(
+            "uq_guest_payments_active_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("cancelled_at IS NULL"),
+            postgresql_where=text("cancelled_at IS NULL"),
+        ),
+        Index(
+            "uq_guest_payments_active_second_user",
+            "second_user_id",
+            unique=True,
+            sqlite_where=text("cancelled_at IS NULL"),
+            postgresql_where=text("cancelled_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    second_user_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, nullable=True
+    )
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    guests_covered: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="1"
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    payer_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        BigInteger, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, nullable=True
+    )
+    cancelled_by: Mapped[Optional[int]] = mapped_column(
+        BigInteger, nullable=True
+    )
+
+
+class GuestPaymentUiMessage(Base):
+    """Tracked admin-chat messages owned by the guest payments plugin."""
+
+    __tablename__ = "guest_payment_ui_messages"
+    __table_args__ = (
+        Index(
+            "uq_guest_payment_ui_messages_chat_message",
+            "chat_id",
+            "message_id",
+            unique=True,
+        ),
+        Index("ix_guest_payment_ui_messages_admin_id", "admin_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    admin_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    message_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.current_timestamp()
     )
