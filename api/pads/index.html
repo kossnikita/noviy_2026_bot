@@ -82,11 +82,11 @@ footer code{color:var(--ink);font-size:13px}
 </section>
 
 <form class="box" id="setBox" hidden>
-  <p>Нажатия идут напрямую на ПК с TouchDesigner, а если он не отвечает, через сервер. Всё хранится только в этом браузере. Когда Chrome спросит про локальную сеть, разреши.</p>
+  <p><span id="setText">Нажатия идут через сервер. Чтобы слать их напрямую на ПК с TouchDesigner, открой эту страницу как файл.</span> Токены хранятся только в этом браузере.</p>
   <div class="row">
     <label>Токен сервера<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
-    <label>Адрес ПК с TouchDesigner<input id="direct" type="text" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></label>
-    <label>Токен TouchDesigner<input id="dtoken" type="password" autocomplete="off" spellcheck="false"></label>
+    <label class="direct" hidden>Адрес ПК с TouchDesigner<input id="direct" type="text" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></label>
+    <label class="direct" hidden>Токен TouchDesigner<input id="dtoken" type="password" autocomplete="off" spellcheck="false"></label>
     <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" placeholder="wss://example.com/api/ws/pads" autocomplete="off" spellcheck="false"></label>
     <button class="btn main" type="submit">Сохранить</button>
     <button class="btn" type="button" id="resetBtn">Сбросить привязку</button>
@@ -190,9 +190,11 @@ if (location.hash) history.replaceState(null, '', location.pathname + location.s
 const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
 const wsBase = () => isLocal ? store.get('host', '')
   : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/pads`;
-/* "192.168.1.50" becomes "ws://192.168.1.50:8765/pads". */
+/* The direct link exists only when this page is opened as a file: an https page may not count on
+   reaching a ws:// address in the local network. "192.168.1.50" becomes "ws://192.168.1.50:8765/pads". */
+const isFile = location.protocol === 'file:';
 function directBase() {
-  if (!directHost) return '';
+  if (!isFile || !directHost) return '';
   try {
     const u = new URL(directHost.includes('://') ? directHost : `ws://${directHost}`);
     if (!u.port && u.protocol === 'ws:') u.port = '8765';
@@ -276,7 +278,7 @@ class Link {
     this.ready = false; this.refused = false; this.rtts.length = 0;
     pick();
     const base = this.base(), key = this.token();
-    if (this === direct && !base) { stat(this.id, '', 'не настроено'); return; }
+    if (this === direct && !base) { stat(this.id, '', isFile ? 'не настроено' : 'только из файла'); return; }
     if (!key) { stat(this.id, 'wait', 'нет токена'); return; }
     if (!/^wss?:\/\//.test(base)) { stat(this.id, 'wait', this === direct ? 'неверный адрес' : 'нет адреса сервера'); return; }
     if (!this.tries) stat(this.id, 'wait', 'подключаюсь');
@@ -522,19 +524,23 @@ $('setBox').onsubmit = e => {
   directToken = $('dtoken').value.trim();
   store.set('direct', directHost);
   store.set('dtoken', directToken);
-  if (token || (directHost && directToken)) openSettings(false);
+  if (token || (directBase() && directToken)) openSettings(false);
   connectAll();
 };
 $('token').value = token;
 $('direct').value = directHost;
 $('dtoken').value = directToken;
 $('hostLabel').hidden = !isLocal;
+if (isFile) {
+  for (const el of document.querySelectorAll('.direct')) el.hidden = false;
+  $('setText').textContent = 'Нажатия идут напрямую на ПК с TouchDesigner, а если он не отвечает, через сервер.';
+}
 if (isLocal) $('host').value = store.get('host', '');
 
 function connectAll() { for (const l of [direct, server]) { l.tries = 0; l.connect(); } }
 render();
 connectAll();
-if (!token && !(directHost && directToken)) openSettings(true);
+if (!token && !(directBase() && directToken)) openSettings(true);
 (async () => {
   let state = 'prompt';
   try { state = (await navigator.permissions.query({ name: 'midi' })).state; } catch { /* Safari */ }
