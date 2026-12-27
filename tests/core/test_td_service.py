@@ -115,6 +115,7 @@ def test_control_state_toggle_and_validation(file_db, tmp_path):
         "paused": False,
         "phase": "auto",
         "chat_media": True,
+        "pads": True,
     }
 
     first = services.td.toggle_blackout(by)
@@ -161,6 +162,7 @@ def test_control_state_toggle_and_validation(file_db, tmp_path):
         "paused": False,
         "phase": "peak",
         "chat_media": False,
+        "pads": True,
     }
 
 

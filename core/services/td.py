@@ -265,6 +265,7 @@ class TdService:
                 paused=False,
                 phase=TdPhase.AUTO.value,
                 chat_media=True,
+                pads=True,
                 updated_at=utcnow(),
             )
             s.add(state)
@@ -337,11 +338,19 @@ class TdService:
                 "paused": bool(state.paused),
                 "phase": str(state.phase or TdPhase.AUTO.value),
                 "chat_media": bool(state.chat_media),
+                "pads": bool(state.pads),
             }
 
         return self.db.run_tx(
             _impl, keys=(LockKey.TD_EVENTS.value,), retries=4
         )
+
+    def is_pads_enabled(self) -> bool:
+        with self.db.session() as s:
+            value = s.scalar(
+                select(TdScreenState.pads).where(TdScreenState.id == 1)
+            )
+            return True if value is None else bool(value)
 
     def list_events_after(self, seq: int) -> list[dict[str, Any]]:
         with self.db.session() as s:
@@ -685,6 +694,7 @@ class TdService:
             TdControlAction.BLACKOUT.value,
             TdControlAction.PAUSE.value,
             TdControlAction.CHAT_MEDIA.value,
+            TdControlAction.PADS.value,
         }:
             if not isinstance(value, bool):
                 return None
@@ -707,6 +717,8 @@ class TdService:
                 state.phase = str(value)
             elif act == TdControlAction.CHAT_MEDIA.value:
                 state.chat_media = bool(value)
+            elif act == TdControlAction.PADS.value:
+                state.pads = bool(value)
             state.updated_at = utcnow()
             event_value: Any = value
             if act == TdControlAction.NEXT.value:

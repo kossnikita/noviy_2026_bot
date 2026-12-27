@@ -63,6 +63,11 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     emit `command` / `control` / `media.removed` events; events are persisted in `td_events` and
     replayed from `since`. See `td-ws-contract.md` for the protocol.
 
+    DJ pads connect to `wss://<host>/ws/pads?token=<PADS_TOKEN>` (or `/api/ws/pads` via nginx).
+    `fx` / `fx.state` messages are relayed to every `/ws/td` client immediately, without the event
+    journal. `PADS_TOKEN` is a separate send-only token; an empty value disables the endpoint.
+    Admins turn pads on and off with `/pads on` and `/pads off`.
+
     Or build/run the image manually:
 
     ```bash

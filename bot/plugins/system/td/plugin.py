@@ -40,6 +40,7 @@ _ADMIN_COMMANDS = {
     "next",
     "phase",
     "chat",
+    "pads",
     "status",
 }
 
@@ -347,6 +348,12 @@ class Plugin:
             elif value_token == "off":
                 event = await asyncio.to_thread(
                     self._td.apply_control, "chat_media", False, by
+                )
+        elif token == "pads":
+            value_token = rest.split()[0].lower() if rest.split() else ""
+            if value_token in {"on", "off"}:
+                event = await asyncio.to_thread(
+                    self._td.apply_control, "pads", value_token == "on", by
                 )
         if event is not None:
             await self._notify_td()

@@ -18,7 +18,7 @@ Party contests Telegram bot with a FastAPI backend. A single Python process (`co
 - `core/` – shared database/services layer:
   - `core/models.py`, `core/db.py` (engine, transactions, keyed locks), `core/constants.py`, `core/errors.py`, `core/security.py`, `core/env.py`, `core/logging_config.py`.
   - `core/media_processing.py` – ffmpeg/ImageMagick media processing per `td-ws-contract.md`; `core/storage.py` – local/S3 storage backends for processed media.
-  - `core/services/td.py` – TouchDesigner event journal/state/commands service and `TdEventBus`; `api/ws_td.py` – `/ws/td` WebSocket endpoint.
+  - `core/services/td.py` – TouchDesigner event journal/state/commands service and `TdEventBus`; `api/ws_td.py` – `/ws/td` WebSocket endpoint; `api/ws_pads.py`, `api/pads_hub.py` – DJ pads `/ws/pads` endpoint and its in-memory relay to `/ws/td`.
   - `core/services/` – domain services split by aggregate: `users.py`, `chats.py`, `blacklist.py`, `settings.py`, `tracks.py`, `outbox.py`, `vouchers.py`, `voucher_messages.py`, `photos.py`, `prizes.py`, plus shared `common.py`. `core/services/__init__.py` is the public facade.
   - `core/player/` – shared player package: `state.py` (playback state), `broadcast.py` (WebSocket queue/clients), `spotify.py` (serialized Spotify sync/actions), `service.py` (`PlayerService`), `compat.py` (debug/test accessors).
   - `core/bootstrap.py`, `core/startup.py`, `core/migrations.py`, `core/context.py` (`Services` container + wiring), `core/repos.py` (legacy repo compatibility), `core/spotify_store.py`, `core/spotify_playlist.py`, and the composition root `core/runtime.py`.
@@ -91,6 +91,7 @@ Copy `.env.example` to `.env` and fill values. Main variables:
 
 - `BOT_TOKEN`, `ADMIN_ID` – Telegram bot token and admin Telegram user ID (validated by `core.runtime`).
 - `BOT_API_TOKEN` – shared token for the external HTTP API/overlay/WebSocket; API requests use `Authorization: Bearer <token>` or `X-API-Token: <token>`. The bot does not use it.
+- `PADS_TOKEN` – send-only token of the DJ pads WebSocket `/ws/pads`; empty disables the endpoint.
 - `DB_PATH`, `DATABASE_URL` – SQLite path or PostgreSQL URL (`postgresql+psycopg://...`). Compose uses PostgreSQL.
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI` – optional Spotify integration.
 - `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_API_BASE_URL`, `TELEGRAM_LOCAL_DATA_DIR` – local Bot API server (`telegram-bot-api` compose service) used by the bot; `STORAGE_BACKEND=local|s3`, `PUBLIC_BASE_URL` and `S3_*` configure processed-media storage (S3 URLs are presigned GET links, default TTL 24h via `S3_PRESIGN_TTL_SECONDS`) and absolute `/media/` links; TouchDesigner connects to `/ws/td`.

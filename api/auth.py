@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 from typing import Callable
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from starlette.responses import JSONResponse, Response
 
 from api.db_sa import ApiToken
+from core.env import get_env
 from core.security import hash_token, normalize_token
 
 logger = logging.getLogger("api.access")
@@ -66,6 +68,15 @@ def check_token_value(db, raw_token: str | None) -> tuple[bool, str | None]:
     except Exception:
         return (False, "Unauthorized")
     return (True, None)
+
+
+def check_pads_token(raw_token: str | None) -> bool:
+    """Check the send-only token of `/ws/pads`; unset means disabled."""
+    expected = normalize_token(get_env("PADS_TOKEN"))
+    token = normalize_token(raw_token)
+    if not expected or not token:
+        return False
+    return hmac.compare_digest(hash_token(token), hash_token(expected))
 
 
 def check_http_token(request: Request) -> tuple[bool, str | None]:
