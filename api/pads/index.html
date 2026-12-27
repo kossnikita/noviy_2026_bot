@@ -84,7 +84,7 @@ footer code{color:var(--ink);font-size:13px}
   <p>Токены хранятся только в этом браузере. Без токена кнопки на странице нажимаются, но на экран ничего не уходит. Прямой канал работает только на локальной странице (<code>file://</code> или <code>http://localhost</code>); адрес TD указывается без <code>?token=</code>.</p>
   <div class="row">
     <label>Токен сервера<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
-    <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" placeholder="wss://example.com/api/ws/pads" autocomplete="off" spellcheck="false"></label>
+    <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" placeholder="wss://noviy.kossnikita.ru/api/ws/pads" autocomplete="off" spellcheck="false"></label>
     <label id="directLabel" hidden>Прямой адрес TD<input id="direct" type="text" placeholder="ws://192.168.1.50:8765/pads" autocomplete="off" spellcheck="false"></label>
     <label id="directTokenLabel" hidden>Токен прямого канала<input id="directToken" type="password" autocomplete="off" spellcheck="false"></label>
     <button class="btn main" type="submit">Сохранить</button>
@@ -184,7 +184,8 @@ if (fromHash) {
 }
 /* The server address can be changed only when the page is opened locally. */
 const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
-const wsBase = () => isLocal ? store.get('host', '')
+const DEFAULT_API_URL = 'wss://noviy.kossnikita.ru/api/ws/pads';
+const wsBase = () => isLocal ? store.get('host', DEFAULT_API_URL)
   : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/pads`;
 const directBase = () => isLocal ? String(store.get('direct', '') || '').trim() : '';
 const directConfigured = () => !!directToken && /^wss?:\/\//.test(directBase());
@@ -601,7 +602,7 @@ $('hostLabel').hidden = !isLocal;
 $('directLabel').hidden = !isLocal;
 $('directTokenLabel').hidden = !isLocal;
 if (isLocal) {
-  $('host').value = store.get('host', '');
+  $('host').value = store.get('host', DEFAULT_API_URL);
   $('direct').value = store.get('direct', '');
   $('directToken').value = directToken;
 }
