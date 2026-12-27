@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ws: wss:; worker-src blob:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Пульт → экран</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0c0e;--panel:#15171b;--line:#2a2e35;--ink:#f2f3f5;--mut:#9aa1ac;--ok:#5fe39a;--bad:#ff6b5e;--wait:#ffc857}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:1320px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:22px;line-height:1.2;margin:0;letter-spacing:-.01em}
+button,input{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.btn:hover{border-color:#525a66}
+.btn.main{background:var(--ink);color:#0b0c0e;border-color:var(--ink);font-weight:600}
+.btn[aria-pressed=true]{background:var(--wait);border-color:var(--wait);color:#1b1300;font-weight:600}
+:focus-visible{outline:3px solid #7ab8ff;outline-offset:2px}
+.stat{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:16px}
+.stat div{background:var(--panel);padding:10px 14px}
+.stat dt,.stat span{display:block;font-size:13px;color:var(--mut)}
+.stat b{display:block;font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.stat b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mut);margin-right:8px}
+.stat .ok b::before{background:var(--ok)}.stat .bad b::before{background:var(--bad)}.stat .wait b::before{background:var(--wait)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.box p{margin:0 0 12px;color:var(--mut);max-width:65ch}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{display:block;font-size:13px;color:var(--mut);flex:1 1 240px}
+input{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 12px;font-size:16px;background:#0b0c0e;border:1px solid var(--line);border-radius:8px}
+#hint{min-height:24px;margin:0 0 12px;color:var(--mut)}
+#hint.on{color:var(--wait)}
+.decks{display:grid;grid-template-columns:1fr 1fr;gap:16px 28px}
+h2{font-size:15px;line-height:1.3;margin:0 0 8px}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.pad{--c:#fff;position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;min-height:140px;padding:12px;border:1px solid color-mix(in srgb,var(--c) 45%,#15171b);border-radius:12px;background:color-mix(in srgb,var(--c) 9%,#121417);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad b{font-size:18px;line-height:1.15}
+.pad i{font-style:normal;font-size:14px;color:var(--c);font-variant-numeric:tabular-nums}
+.pad small{font-size:13px;color:var(--mut);line-height:1.3;overflow-wrap:anywhere}
+.pad.on{background:var(--c);border-color:var(--c);box-shadow:0 0 34px color-mix(in srgb,var(--c) 45%,transparent)}
+.pad.on b,.pad.on i,.pad.on small{color:#0b0c0e}
+.learn .pad,.learn .knob{border-style:dashed}
+.sel{outline:3px solid var(--wait);outline-offset:2px}
+.knobs{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:12px 0 16px}
+.knob{display:block;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:default}
+.learn .knob{cursor:pointer}
+.knob b{display:block;font-size:15px}
+.knob small{display:block;font-size:13px;color:var(--mut);line-height:1.3}
+.bar{display:block;height:6px;border-radius:3px;background:#2a2e35;margin:10px 0 8px;overflow:hidden}
+.bar span{display:block;height:100%;width:100%;background:var(--ink);transform:scaleX(0);transform-origin:left}
+footer{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;font-size:14px;color:var(--mut)}
+footer code{color:var(--ink);font-size:13px}
+@media(max-width:1100px){.decks{grid-template-columns:1fr}}
+@media(max-width:760px){.stat{grid-template-columns:repeat(2,1fr)}.pads{grid-template-columns:repeat(2,1fr)}.pad{min-height:112px}.knobs{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Пульт → экран</h1>
+  <div class="row">
+    <button class="btn" id="learnBtn" aria-pressed="false">Привязать кнопки</button>
+    <button class="btn" id="setBtn" aria-expanded="false">Настройки</button>
+  </div>
+</header>
+
+<div class="stat" role="status">
+  <div id="sMidi"><span>Пульт</span><b>не подключён</b></div>
+  <div id="sWs"><span>Сервер</span><b>нет токена</b></div>
+  <div id="sTd"><span>TouchDesigner</span><b>неизвестно</b></div>
+  <div id="sRtt"><span>Туда и обратно</span><b>нет данных</b></div>
+</div>
+
+<section class="box" id="midiBox" hidden>
+  <p id="midiText">Подключи DDJ-400 по USB и разреши доступ. Chrome спросит один раз.</p>
+  <button class="btn main" id="midiBtn">Подключить пульт</button>
+</section>
+
+<form class="box" id="setBox" hidden>
+  <p>Токен хранится только в этом браузере. Без токена кнопки на странице нажимаются, но на экран ничего не уходит.</p>
+  <div class="row">
+    <label>Токен<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+    <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" placeholder="wss://example.com/api/ws/pads" autocomplete="off" spellcheck="false"></label>
+    <button class="btn main" type="submit">Сохранить</button>
+    <button class="btn" type="button" id="resetBtn">Сбросить привязку</button>
+  </div>
+</form>
+
+<p id="hint">Жми пэды на пульте, мышкой или клавишами: 1–8 и Q–I.</p>
+<div class="decks">
+  <section><h2>Дека 1</h2><div class="pads" id="deck1"></div></section>
+  <section><h2>Дека 2</h2><div class="pads" id="deck2"></div></section>
+</div>
+<div class="knobs" id="knobs"></div>
+
+<footer>
+  <span>Последнее с пульта: <code id="last">пока ничего</code></span>
+  <span>Не закрывай вкладку, её можно свернуть.</span>
+</footer>
+</main>
+
+<script>
+'use strict';
+{
+const $ = id => document.getElementById(id);
+
+/* Effect names come from td-ws-contract.md, section 6. */
+const DECKS = [
+  [
+    ['mosh_freeze', 'Залип', 'держать', '#ff5d8f'],
+    ['mosh_pull', 'Тянуть', 'держать', '#ff8a4c'],
+    ['mosh_flow', 'Плыть', 'держать', '#ffc857'],
+    ['clean', 'Чисто', 'нажать', '#f2f3f5'],
+    ['burst', 'Взрыв', 'нажать', '#5fe39a'],
+    ['kaleido', 'Калейдоскоп', 'держать', '#4fd8e8'],
+    ['melt', 'Растечься', 'держать', '#7a9bff'],
+    ['freeze', 'Стоп-кадр', 'держать', '#c58bff'],
+  ],
+  [
+    ['snow', 'Метель', 'держать', '#a9dcff'],
+    ['heads', 'Головы', 'держать', '#ffb08a'],
+    ['chat_photo', 'Фото из чата', 'нажать', '#ffe27a'],
+    ['next_scene', 'Другая сцена', 'нажать', '#f2f3f5'],
+    ['sort', 'Пиксели текут', 'держать', '#ff7ad1'],
+    ['slit', 'Кривое время', 'держать', '#58e0c0'],
+    ['ascii', 'Символы', 'держать', '#9be564'],
+    ['pump', 'Качать в бит', 'держать', '#ff6b5e'],
+  ],
+];
+const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8'], ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I']];
+const PADS = DECKS.flat();
+const KNOBS = [
+  ['knob1', 'Ручка 1'], ['knob2', 'Ручка 2'], ['knob3', 'Ручка 3'],
+  ['knob4', 'Ручка 4'], ['knob5', 'Ручка 5'],
+];
+const PAD_NAMES = new Set(PADS.map(p => p[0]));
+
+/* Control key: "n:<status low nibble>:<note>" or "c:<channel>:<cc>".
+   Defaults are the DDJ-400 sampler pads, eight per deck, plus filters, EQ and
+   Beat FX level. Any of them can be rebound on the page. */
+const DEFAULTS = (() => {
+  const map = {};
+  DECKS.forEach((deck, d) => deck.forEach(([name], i) => { map[`n:${d ? 9 : 7}:${48 + i}`] = name; }));
+  return Object.assign(map, {
+    'c:6:23': 'knob1', 'c:6:24': 'knob2', 'c:0:15': 'knob3', 'c:4:2': 'knob4', 'c:0:7': 'knob5',
+  });
+})();
+const KNOWN = {
+  'c:6:23': 'FILTER, канал 1', 'c:6:24': 'FILTER, канал 2',
+  'c:0:15': 'EQ LOW, канал 1', 'c:4:2': 'BEAT FX, LEVEL', 'c:0:7': 'EQ HI, канал 1',
+};
+const MODES = { 0: 'Hot Cue', 1: 'Pad FX 1', 2: 'Beat Jump', 3: 'Sampler', 4: 'Keyboard', 5: 'Pad FX 2', 6: 'Beat Loop', 7: 'Key Shift' };
+const describe = key => {
+  if (KNOWN[key]) return KNOWN[key];
+  const [kind, ch, num] = key.split(':').map((v, i) => i ? +v : v);
+  const deck = { 7: 1, 9: 2 }[ch];
+  if (kind === 'n' && deck && MODES[num >> 4] && (num & 15) < 8) return `${MODES[num >> 4]} ${(num & 15) + 1}, дека ${deck}`;
+  return kind === 'n' ? `кнопка ${num}, канал ${ch + 1}` : `ручка ${num}, канал ${ch + 1}`;
+};
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pads.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('pads.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const validMap = m => m && typeof m === 'object' && !Array.isArray(m) &&
+  Object.values(m).every(v => PAD_NAMES.has(v) || KNOBS.some(k => k[0] === v));
+let map = store.get('map', null);
+if (!validMap(map)) map = { ...DEFAULTS };
+
+/* A token can arrive as #token=...: the fragment never reaches the server or its logs. */
+let token = store.get('token', '');
+const fromHash = new URLSearchParams(location.hash.slice(1)).get('token');
+if (fromHash) {
+  token = fromHash;
+  store.set('token', token);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+/* The server address can be changed only when the page is opened locally. */
+const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+const wsBase = () => isLocal ? store.get('host', '')
+  : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws/pads`;
+
+const stat = (id, cls, text) => {
+  $(id).className = cls;
+  const b = $(id).querySelector('b');
+  if (b.textContent !== text) b.textContent = text;
+};
+
+/* ---------- pads and knobs state ---------- */
+const held = new Map(PADS.map(p => [p[0], new Set()]));
+const knobValue = new Map();
+const knobSent = new Map();
+const els = new Map();
+
+function press(name, source) {
+  const set = held.get(name);
+  const first = set.size === 0;
+  set.add(source);
+  if (!first) return;
+  els.get(name).classList.add('on');
+  send('fx', { name, value: 1 });
+}
+function release(name, source) {
+  const set = held.get(name);
+  if (!set.delete(source) || set.size) return;
+  els.get(name).classList.remove('on');
+  send('fx', { name, value: 0 });
+}
+function releaseWhere(test) {
+  for (const [name, set] of held) for (const s of [...set]) if (test(s)) release(name, s);
+}
+const KNOB_GAP = 50; // the contract allows 20 messages per second per knob
+function turn(name, value) {
+  knobValue.set(name, value);
+  els.get(name).querySelector('.bar span').style.transform = `scaleX(${value})`;
+  const st = knobSent.get(name) || { at: -1e9, timer: false };
+  knobSent.set(name, st);
+  if (st.timer) return;
+  const wait = KNOB_GAP - (performance.now() - st.at);
+  const flush = () => { st.timer = false; st.at = performance.now(); send('fx', { name, value: knobValue.get(name) }); };
+  if (wait <= 0) flush(); else { st.timer = true; later(flush, wait); }
+}
+
+/* Timers live in a worker: a hidden tab slows ordinary timers down. */
+const jobs = new Map();
+let jobId = 0;
+const worker = new Worker(URL.createObjectURL(new Blob([
+  'setInterval(()=>postMessage(0),1000);onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])',
+], { type: 'text/javascript' })));
+const later = (fn, ms) => { jobs.set(++jobId, fn); worker.postMessage([jobId, ms]); };
+worker.onmessage = e => {
+  if (e.data) { const fn = jobs.get(e.data); jobs.delete(e.data); if (fn) fn(); } else everySecond();
+};
+
+/* ---------- server ---------- */
+let ws = null, ready = false, n = 0, tries = 0, refused = false, generation = 0, lastSeen = 0;
+const rtts = [];
+
+function send(type, data) {
+  if (!ready || ws.readyState !== WebSocket.OPEN) return;
+  if (type !== 'ping') data = { n: ++n, ...data };
+  ws.send(JSON.stringify({ v: 1, type, data }));
+}
+function snapshot() {
+  const values = {};
+  for (const [name, set] of held) if (set.size) values[name] = 1;
+  for (const [name, v] of knobValue) values[name] = v;
+  send('fx.state', { values });
+}
+function showServer(d) {
+  if (d.pads === false) stat('sTd', 'bad', 'кнопки выключил админ');
+  else stat('sTd', d.td_online ? 'ok' : 'bad', d.td_online ? 'на связи' : 'не подключён');
+}
+function connect() {
+  const gen = ++generation;
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  ready = false; refused = false;
+  rtts.length = 0;
+  stat('sTd', '', 'неизвестно');
+  stat('sRtt', '', 'нет данных');
+  const base = wsBase();
+  if (!token) { stat('sWs', 'wait', 'нет токена'); return; }
+  if (!/^wss?:\/\//.test(base)) { stat('sWs', 'wait', 'нет адреса сервера'); return; }
+  stat('sWs', 'wait', 'подключаюсь');
+  try { ws = new WebSocket(`${base}?token=${encodeURIComponent(token)}`); }
+  catch { stat('sWs', 'bad', 'неверный адрес'); return; }
+  lastSeen = performance.now();
+  ws.onmessage = e => {
+    lastSeen = performance.now();
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    const d = m.data || {};
+    if (m.type === 'hello') {
+      ready = true; tries = 0; n = 0;
+      stat('sWs', 'ok', 'на связи');
+      showServer(d);
+      snapshot();
+      send('ping', { t: performance.now() });
+    } else if (m.type === 'pads.status') showServer(d);
+    else if (m.type === 'pong') {
+      rtts.push(performance.now() - d.t);
+      if (rtts.length > 10) rtts.shift();
+      const mid = Math.round([...rtts].sort((a, b) => a - b)[rtts.length >> 1]);
+      stat('sRtt', mid < 200 ? 'ok' : mid < 400 ? 'wait' : 'bad', `${mid} мс`);
+    }
+  };
+  ws.onclose = e => {
+    if (gen !== generation) return;
+    ready = false; ws = null;
+    stat('sTd', '', 'неизвестно');
+    stat('sRtt', '', 'нет данных');
+    if (e.code === 4401 || e.code === 4403) {
+      refused = true;
+      stat('sWs', 'bad', 'токен не подошёл');
+      openSettings(true);
+      return;
+    }
+    stat('sWs', 'bad', 'нет связи, пробую снова');
+    later(() => { if (gen === generation) connect(); }, Math.min(5000, 500 * 2 ** tries++));
+  };
+}
+let tick = 0;
+function everySecond() {
+  if (!ws || refused) return;
+  // The server sends a heartbeat every 10 s: silence means a dead connection.
+  if (performance.now() - lastSeen > 25000) { connect(); return; }
+  if (!ready) return;
+  snapshot();
+  if (++tick % 2 === 0) send('ping', { t: performance.now() });
+}
+
+/* ---------- MIDI ---------- */
+let midi = null;
+function onMidi(e) {
+  const [status, a, b = 0] = e.data;
+  const type = status >> 4, ch = status & 15;
+  if (type < 8 || type > 11 || type === 10) return;
+  const key = type === 11 ? `c:${ch}:${a}` : `n:${ch}:${a}`;
+  const down = type === 9 && b > 0;
+  // Knobs send a coarse value (CC 0-31) and a fine one (CC 32-63): use the coarse one.
+  if (type === 11 && a >= 32 && a < 64 && !map[key]) return;
+  $('last').textContent = `${describe(key)} = ${b}`;
+  if (learning && selected && (type === 11 || down)) { bind(key, type === 11); return; }
+  const name = map[key];
+  if (!name) return;
+  if (!PAD_NAMES.has(name)) { if (type === 11) turn(name, b / 127); return; }
+  const on = type === 11 ? b >= 64 : down;
+  if (on) press(name, key); else release(name, key);
+}
+function bindInputs() {
+  const inputs = [...midi.inputs.values()].filter(i => i.state === 'connected');
+  for (const i of inputs) i.onmidimessage = onMidi;
+  if (inputs.length) stat('sMidi', 'ok', inputs.map(i => i.name || 'без имени').join(', '));
+  else { stat('sMidi', 'bad', 'не вижу, проверь USB'); releaseWhere(s => /^[nc]:/.test(s)); }
+}
+async function openMidi() {
+  if (!navigator.requestMIDIAccess) {
+    stat('sMidi', 'bad', 'браузер не умеет');
+    $('midiText').textContent = 'Этот браузер не читает пульт. Открой страницу в Chrome на Mac. Кнопки ниже работают и так.';
+    $('midiBtn').hidden = true;
+    $('midiBox').hidden = false;
+    return;
+  }
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: false });
+    midi.onstatechange = bindInputs;
+    $('midiBox').hidden = true;
+    bindInputs();
+  } catch {
+    stat('sMidi', 'bad', 'доступ закрыт');
+    $('midiText').textContent = 'Chrome не дал доступ к пульту. Нажми значок слева от адреса страницы, разреши MIDI и обнови страницу.';
+    $('midiBox').hidden = false;
+  }
+}
+
+/* ---------- binding ---------- */
+let learning = false, selected = null;
+function hint(text, on) { $('hint').textContent = text; $('hint').classList.toggle('on', !!on); }
+function setLearning(v) {
+  learning = v;
+  selected = null;
+  releaseWhere(() => true);
+  $('learnBtn').setAttribute('aria-pressed', v);
+  $('learnBtn').textContent = v ? 'Готово' : 'Привязать кнопки';
+  document.body.classList.toggle('learn', v);
+  hint(v ? 'Нажми эффект или ручку на странице, потом кнопку или ручку на пульте.' : 'Жми пэды на пульте, мышкой или клавишами: 1–8 и Q–I.', v);
+  render();
+}
+function select(name) {
+  selected = name;
+  hint(PAD_NAMES.has(name) ? 'Теперь нажми кнопку на пульте.' : 'Теперь покрути ручку на пульте.', true);
+  render();
+}
+function bind(key, isCc) {
+  if (!PAD_NAMES.has(selected) && !isCc) { hint('Это кнопка, а нужна ручка. Покрути ручку.', true); return; }
+  for (const k of Object.keys(map)) if (map[k] === selected) delete map[k];
+  map[key] = selected;
+  store.set('map', map);
+  selected = null;
+  hint(`Привязал: ${describe(key)}. Выбери следующий эффект или нажми «Готово».`, true);
+  render();
+}
+function render() {
+  for (const [name, el] of els) {
+    el.classList.toggle('sel', name === selected);
+    const keys = Object.keys(map).filter(k => map[k] === name);
+    el.querySelector('small').textContent = keys.length ? keys.map(describe).join(' или ') : 'не привязано';
+  }
+}
+
+/* ---------- page ---------- */
+const make = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; e.type = 'button'; e.innerHTML = html; return e; };
+DECKS.forEach((deck, d) => deck.forEach(([name, title, how, color], i) => {
+  const el = make('button', 'pad', `<i>${KEYS[d][i]}, ${how}</i><b>${title}</b><small></small>`);
+  el.style.setProperty('--c', color);
+  el.onpointerdown = e => {
+    if (e.button) return;
+    if (learning) { select(name); return; }
+    el.setPointerCapture(e.pointerId);
+    press(name, 'p' + e.pointerId);
+  };
+  el.onpointerup = el.onpointercancel = el.onlostpointercapture = e => release(name, 'p' + e.pointerId);
+  el.onkeydown = e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (learning) select(name); else press(name, 'focus');
+  };
+  el.onkeyup = e => { if (e.key === 'Enter' || e.key === ' ') release(name, 'focus'); };
+  el.oncontextmenu = e => e.preventDefault();
+  els.set(name, el);
+  $('deck' + (d + 1)).append(el);
+}));
+KNOBS.forEach(([name, title]) => {
+  const el = make('button', 'knob', `<b>${title}</b><span class="bar"><span></span></span><small></small>`);
+  el.onclick = () => { if (learning) select(name); };
+  els.set(name, el);
+  $('knobs').append(el);
+});
+const typing = e => e.target.tagName === 'INPUT';
+const byCode = {};
+DECKS.forEach((deck, d) => deck.forEach(([name], i) => { byCode[(d ? 'Key' : 'Digit') + KEYS[d][i]] = name; }));
+const keyPad = e => byCode[e.code.replace('Numpad', 'Digit')];
+addEventListener('keydown', e => {
+  if (typing(e) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || learning) return;
+  const name = keyPad(e);
+  if (name) press(name, 'k' + e.code);
+});
+addEventListener('keyup', e => { const name = keyPad(e); if (name) release(name, 'k' + e.code); });
+// The page never sees "key up" or "pointer up" after it loses focus; the controller still works.
+addEventListener('blur', () => releaseWhere(s => /^(k|p|focus)/.test(s)));
+addEventListener('pagehide', () => releaseWhere(() => true));
+
+function openSettings(v) { $('setBox').hidden = !v; $('setBtn').setAttribute('aria-expanded', v); }
+$('setBtn').onclick = () => openSettings($('setBox').hidden);
+$('learnBtn').onclick = () => setLearning(!learning);
+$('midiBtn').onclick = openMidi;
+$('resetBtn').onclick = () => { releaseWhere(() => true); map = { ...DEFAULTS }; store.set('map', map); hint('Привязка сброшена: режим Sampler, у каждой деки свои эффекты.'); render(); };
+$('setBox').onsubmit = e => {
+  e.preventDefault();
+  token = $('token').value.trim();
+  store.set('token', token);
+  if (isLocal) store.set('host', $('host').value.trim());
+  tries = 0;
+  if (token) openSettings(false);
+  connect();
+};
+$('token').value = token;
+$('hostLabel').hidden = !isLocal;
+if (isLocal) $('host').value = store.get('host', '');
+
+render();
+connect();
+if (!token) openSettings(true);
+(async () => {
+  let state = 'prompt';
+  try { state = (await navigator.permissions.query({ name: 'midi' })).state; } catch { /* Safari */ }
+  if (state === 'granted' || !navigator.requestMIDIAccess) openMidi();
+  else $('midiBox').hidden = false;
+})();
+}
+</script>
+</body>
+</html>

@@ -67,6 +67,7 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     `fx` / `fx.state` messages are relayed to every `/ws/td` client immediately, without the event
     journal. `PADS_TOKEN` is a separate send-only token; an empty value disables the endpoint.
     Admins turn pads on and off with `/pads on` and `/pads off`.
+    The DJ opens `https://<host>/pads/` in Chrome: the page reads the controller over USB and sends the events.
 
     Or build/run the image manually:
 
