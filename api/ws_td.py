@@ -7,7 +7,8 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from api.auth import check_token_value
+from api.auth import check_pads_token, check_token_value
+from api.pads_hub import get_pads_hub
 from core.services import TdService, build_td_message
 from core.services.td import TdEventBus
 
@@ -107,6 +108,13 @@ async def _heartbeat_loop(ws: WebSocket, td: TdService) -> None:
         )
 
 
+async def _pads_loop(
+    ws: WebSocket, queue: asyncio.Queue[dict[str, Any]]
+) -> None:
+    while True:
+        await ws.send_json(await queue.get())
+
+
 async def _handle_client_message(
     ws: WebSocket, td: TdService, payload: Any
 ) -> None:
@@ -148,7 +156,7 @@ async def ws_td(ws: WebSocket) -> None:
     ok, _err = check_token_value(db, token)
     if not ok:
         await ws.accept()
-        await ws.close(code=4401)
+        await ws.close(code=4403 if check_pads_token(token) else 4401)
         return
 
     await ws.accept()
@@ -163,6 +171,8 @@ async def ws_td(ws: WebSocket) -> None:
     services.td_bus.bind_loop()
     manager = _get_manager(ws.app)
     manager.add(ws)
+    pads_hub = get_pads_hub(ws.app)
+    pads_queue: Optional[asyncio.Queue[dict[str, Any]]] = None
     tasks: list[asyncio.Task] = []
     try:
         seq_head = await asyncio.to_thread(td.get_seq_head)
@@ -189,7 +199,11 @@ async def ws_td(ws: WebSocket) -> None:
             build_td_message("ready", {"seq_head": seq_head})
         )
 
+        pads_queue = pads_hub.add_td()
         tasks = [
+            asyncio.create_task(
+                _pads_loop(ws, pads_queue), name="ws-td-pads"
+            ),
             asyncio.create_task(
                 _tail_events(ws, td, services.td_bus, seq_head),
                 name="ws-td-tail",
@@ -227,6 +241,8 @@ async def ws_td(ws: WebSocket) -> None:
     except Exception:
         logger.exception("WS /ws/td error")
     finally:
+        if pads_queue is not None:
+            pads_hub.remove_td(pads_queue)
         for task in tasks:
             if not task.done():
                 task.cancel()

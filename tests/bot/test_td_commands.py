@@ -402,6 +402,12 @@ async def test_admin_controls_via_admin_id_and_user_flag(
         _update(update_id=10, text="/chat on", user_id=777),
     )
     assert services.td.get_state()["chat_media"] is True
+    seq_before = services.td.get_seq_head()
+    await dp.feed_update(
+        bot,
+        _update(update_id=11, text="/pads off", user_id=777),
+    )
+    assert services.td.get_seq_head() == seq_before
 
 
 @pytest.mark.asyncio

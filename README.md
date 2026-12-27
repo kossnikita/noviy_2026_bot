@@ -63,6 +63,19 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     emit `command` / `control` / `media.removed` events; events are persisted in `td_events` and
     replayed from `since`. See `td-ws-contract.md` for the protocol.
 
+    DJ pads: the page in Chrome on the Mac reads the controller over USB and talks to TouchDesigner over
+    both channels at once. The direct channel `ws://<td-ip>:<port>/pads?token=<DIRECT_TOKEN>` goes over
+    the local network to the TD Web Server DAT and is preferred for sending; the API channel
+    `wss://<host>/ws/pads?token=<PADS_TOKEN>` (or `/api/ws/pads` via nginx) stays connected as a hot
+    standby. If one channel fails, the page switches to the other immediately and restores held buttons
+    and knobs with `fx.state`. The direct channel requires opening the page locally on the Mac
+    (`file://` or `http://localhost`), because an HTTPS page cannot open `ws://` to a LAN IP; the page
+    at `https://<host>/pads/` works only through the API. `DIRECT_TOKEN` is configured in TD and kept
+    separate from `PADS_TOKEN`; `PADS_TOKEN` is a send-only token for `/ws/pads`, and an empty value
+    disables that API endpoint. `fx` / `fx.state` messages from `/ws/pads` are relayed to every `/ws/td`
+    client immediately, without the event journal; TD treats `fx` from both channels as equal inputs.
+    See `td-ws-contract.md` section 7 for the direct protocol.
+
     Or build/run the image manually:
 
     ```bash

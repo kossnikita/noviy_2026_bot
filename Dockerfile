@@ -61,6 +61,9 @@ COPY --chown=appuser:appuser docker-entrypoint.sh /app/docker-entrypoint.sh
 # OBS overlay (single-file HTML built by overlay_builder)
 COPY --chown=appuser:appuser --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
 
+# DJ controller page (static, no build step)
+COPY --chown=appuser:appuser api/pads/ /app/pads
+
 # nginx config lives in the api folder
 RUN mv /app/api/nginx.conf /etc/nginx/nginx.conf
 
