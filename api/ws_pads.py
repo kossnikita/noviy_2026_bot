@@ -12,7 +12,6 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from api.auth import check_pads_token, check_token_value
 from api.pads_hub import PadsHub, get_pads_hub
 from api.ws_td import TdWsManager
-from core.context import Services
 from core.services import build_td_message
 
 logger = logging.getLogger("api.ws_pads")
@@ -143,23 +142,16 @@ async def _receive_loop(ws: WebSocket, hub: PadsHub, sid: str) -> None:
 
 async def _status_loop(
     ws: WebSocket,
-    services: Services,
     hub: PadsHub,
-    last: tuple[bool, bool],
+    last: bool,
 ) -> None:
-    bus = services.td_bus
-    version = bus.version
     while True:
-        version = await bus.wait_for_change(version, timeout=STATUS_POLL_S)
-        hub.set_enabled(await asyncio.to_thread(services.td.is_pads_enabled))
-        current = (hub.td_online, hub.enabled)
+        await asyncio.sleep(STATUS_POLL_S)
+        current = hub.td_online
         if current != last:
             last = current
             await ws.send_json(
-                build_td_message(
-                    "pads.status",
-                    {"td_online": current[0], "pads": current[1]},
-                )
+                build_td_message("pads.status", {"td_online": current})
             )
 
 
@@ -186,20 +178,17 @@ async def ws_pads(ws: WebSocket) -> None:
         await ws.close(code=close_code)
         return
 
-    services: Services = ws.app.state.services
-    services.td_bus.bind_loop()
     hub = get_pads_hub(ws.app)
     manager = get_pads_ws_manager(ws.app)
     manager.add(ws)
     sid = hub.add_sender()
     tasks: list[asyncio.Task] = []
     try:
-        hub.set_enabled(await asyncio.to_thread(services.td.is_pads_enabled))
-        status = (hub.td_online, hub.enabled)
+        status = hub.td_online
         await ws.send_json(
             build_td_message(
                 "hello",
-                {"sid": sid, "td_online": status[0], "pads": status[1]},
+                {"sid": sid, "td_online": status},
             )
         )
         tasks = [
@@ -207,7 +196,7 @@ async def ws_pads(ws: WebSocket) -> None:
                 _receive_loop(ws, hub, sid), name="ws-pads-receive"
             ),
             asyncio.create_task(
-                _status_loop(ws, services, hub, status),
+                _status_loop(ws, hub, status),
                 name="ws-pads-status",
             ),
             asyncio.create_task(

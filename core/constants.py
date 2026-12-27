@@ -41,7 +41,6 @@ class TdControlAction(StrEnum):
     NEXT = "next"
     PHASE = "phase"
     CHAT_MEDIA = "chat_media"
-    PADS = "pads"
 
 
 class TdPhase(StrEnum):

@@ -278,9 +278,6 @@ class TdScreenState(Base):
     chat_media: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=true()
     )
-    pads: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=true()
-    )
     last_status_json: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )

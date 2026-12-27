@@ -118,7 +118,6 @@ def test_ws_td_hello_replay_ready_and_filters(db):
                 "paused": False,
                 "phase": "auto",
                 "chat_media": True,
-                "pads": True,
             }
             replay_one = ws.receive_json()
             assert replay_one["type"] == "media.new"

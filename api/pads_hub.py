@@ -17,7 +17,6 @@ class PadsHub:
     """
 
     def __init__(self) -> None:
-        self.enabled = True
         self._td_queues: set[asyncio.Queue[dict[str, Any]]] = set()
         self._senders: set[str] = set()
 
@@ -42,20 +41,10 @@ class PadsHub:
         if sid not in self._senders:
             return
         self._senders.discard(sid)
-        if self.enabled:
-            self._publish("fx.gone", {"sid": sid})
-
-    def set_enabled(self, enabled: bool) -> None:
-        if enabled == self.enabled:
-            return
-        self.enabled = enabled
-        if not enabled:
-            for sid in self._senders:
-                self._publish("fx.gone", {"sid": sid})
+        self._publish("fx.gone", {"sid": sid})
 
     def relay(self, msg_type: str, sid: str, data: dict[str, Any]) -> None:
-        if self.enabled:
-            self._publish(msg_type, {"sid": sid, **data})
+        self._publish(msg_type, {"sid": sid, **data})
 
     def _publish(self, msg_type: str, data: dict[str, Any]) -> None:
         message = build_td_message(msg_type, data)

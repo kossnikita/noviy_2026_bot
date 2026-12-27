@@ -263,7 +263,7 @@ worker.onmessage = e => {
 class Link {
   constructor({ id, base, token, silence, pingEvery }) {
     Object.assign(this, { id, base, token, silence, pingEvery });
-    this.ws = null; this.ready = false; this.refused = false; this.pads = true; this.td = false;
+    this.ws = null; this.ready = false; this.refused = false; this.td = false;
     this.n = 0; this.tries = 0; this.generation = 0; this.lastSeen = 0; this.rtts = [];
   }
   send(type, data) {
@@ -322,7 +322,6 @@ class Link {
     };
   }
   status(d) {
-    if ('pads' in d) this.pads = d.pads !== false;
     if ('td_online' in d) this.td = !!d.td_online;
     showActive();
   }
@@ -364,8 +363,7 @@ function pick() {
 }
 function showActive() {
   if (!active) { stat('sTd', '', 'неизвестно'); stat('sRtt', '', 'нет данных'); return; }
-  if (!active.pads) stat('sTd', 'bad', 'кнопки выключил админ');
-  else stat('sTd', active.td ? 'ok' : 'bad', active.td ? 'на связи' : 'не подключён');
+  stat('sTd', active.td ? 'ok' : 'bad', active.td ? 'на связи' : 'не подключён');
   if (!active.rtts.length) { stat('sRtt', '', 'нет данных'); return; }
   const mid = Math.round([...active.rtts].sort((a, b) => a - b)[active.rtts.length >> 1]);
   stat('sRtt', mid < 200 ? 'ok' : mid < 400 ? 'wait' : 'bad', `${mid} мс, ${active === direct ? 'напрямую' : 'через сервер'}`);

@@ -1,8 +1,7 @@
 # Контракт: внешний API → TouchDesigner (WebSocket), версия 1.1
 
 **Новое в 1.1 (27.12.2026):** кнопки пульта диджея, раздел 6. Нужны новый адрес `/api/ws/pads` с отдельным
-токеном, пересылка `fx` в `/api/ws/td`, `action: "pads"` в `control` и поле `pads` в `hello.state`. Всё, что
-работало в версии 1, не меняется.
+токеном и пересылка `fx` в `/api/ws/td`. Всё, что работало в версии 1, не меняется.
 
 API забирает фото и видео из Telegram-чата, сам перекодирует их в формат ниже и по WebSocket сообщает
 TouchDesigner (TD), что появился новый файл и откуда его скачать. Тем же каналом идут команды гостей и
@@ -70,7 +69,7 @@ wss://<host>/ws/td?token=<TOKEN>&since=<seq>
   "data": {
     "seq_head": 1041,
     "replay_from": 1000,
-    "state": { "blackout": false, "paused": false, "phase": "auto", "chat_media": true, "pads": true }
+    "state": { "blackout": false, "paused": false, "phase": "auto", "chat_media": true }
   }
 }
 ```
@@ -182,7 +181,6 @@ wss://<host>/ws/td?token=<TOKEN>&since=<seq>
 | `next` | `null` | следующая сцена сейчас |
 | `phase` | `"auto"` \| `"sbor"` \| `"razgon"` \| `"midnight"` \| `"peak"` \| `"trip"` \| `"dawn"` | зафиксировать фазу ночи или вернуть по часам |
 | `chat_media` | `true` \| `false` | перестать или снова начать показывать фото и видео из чата |
-| `pads` | `true` \| `false` | включить или выключить кнопки пульта (раздел 6) |
 
 Значение всегда итоговое, не «переключи». Если админ отправил `/black` дважды, придут `true`, потом `false`.
 
@@ -251,7 +249,6 @@ Telegram делает кликабельными и показывает в ме
 | `/next` | `control next` |
 | `/phase peak`, `/phase auto` | `control phase` |
 | `/chat off`, `/chat on` | `control chat_media` |
-| `/pads off`, `/pads on` | `control pads` |
 | `/status` | ничего в TD. Бот отвечает из последнего `status`: FPS, сцена, очередь. Если `status` не приходил больше 30 секунд: «экран не на связи» |
 
 ## 4. Формат файлов, который ожидает TD
@@ -363,11 +360,11 @@ wss://<host>/api/ws/pads?token=<PADS_TOKEN>
 После подключения сервер шлёт:
 
 ```json
-{ "v": 1, "type": "hello", "ts": "…", "data": { "sid": "p_7c1e", "td_online": true, "pads": true } }
+{ "v": 1, "type": "hello", "ts": "…", "data": { "sid": "p_7c1e", "td_online": true } }
 ```
 
-`td_online` — подключён ли сейчас хотя бы один TD. `pads` — не выключил ли кнопки админ. Когда любое из
-двух меняется, сервер присылает `{ "v": 1, "type": "pads.status", "ts": "…", "data": { "td_online": false, "pads": true } }`.
+`td_online` — подключён ли сейчас хотя бы один TD. Когда он меняется, сервер присылает
+`{ "v": 1, "type": "pads.status", "ts": "…", "data": { "td_online": false } }`.
 Раз в 10 секунд приходит обычный `heartbeat` (без `seq_head`).
 
 ### Отправитель → сервер
@@ -462,12 +459,6 @@ wss://<host>/api/ws/pads?token=<PADS_TOKEN>
    Ручки остаются на последнем значении.
 5. `blackout` важнее любых `fx`. Во время полуночи `fx` не действуют.
 6. Не больше трёх полноэкранных вспышек в секунду, как бы часто ни жали.
-
-### Админам
-
-`control` с новым `action`: `pads`, `value`: `true` \| `false` — включить или выключить кнопки. Команды бота:
-`/pads on` и `/pads off`. Итог лежит в `hello.state.pads` (по умолчанию `true`). При `false` сервер не
-пересылает `fx` и `fx.state` в TD и один раз шлёт `fx.gone` по каждому `sid`.
 
 ### Прямой канал страница → TD (сервер не участвует)
 

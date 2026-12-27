@@ -228,9 +228,9 @@ def test_migration_0004_adds_td_tables_and_media_fields(
 
         with db.session() as s:
             state = s.execute(
-                text("SELECT blackout, paused, phase, chat_media, pads FROM td_screen_state WHERE id=1")
+                text("SELECT blackout, paused, phase, chat_media FROM td_screen_state WHERE id=1")
             ).one()
-            assert tuple(state) == (0, 0, "auto", 1, 1)
+            assert tuple(state) == (0, 0, "auto", 1)
             assert s.execute(text("SELECT COUNT(*) FROM td_events")).scalar() == 0
 
         with db.engine.begin() as conn:

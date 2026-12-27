@@ -115,7 +115,6 @@ def test_control_state_toggle_and_validation(file_db, tmp_path):
         "paused": False,
         "phase": "auto",
         "chat_media": True,
-        "pads": True,
     }
 
     first = services.td.toggle_blackout(by)
@@ -144,6 +143,8 @@ def test_control_state_toggle_and_validation(file_db, tmp_path):
     assert bad_pause is None
     bad_action = services.td.apply_control("unknown", True, by)
     assert bad_action is None
+    pads_control = services.td.apply_control("pads", False, by)
+    assert pads_control is None
 
     seq_before = services.td.get_seq_head()
     nxt = services.td.apply_control("next", None, by)
@@ -162,7 +163,6 @@ def test_control_state_toggle_and_validation(file_db, tmp_path):
         "paused": False,
         "phase": "peak",
         "chat_media": False,
-        "pads": True,
     }
 
 

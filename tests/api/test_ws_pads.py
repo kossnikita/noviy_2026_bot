@@ -86,10 +86,11 @@ def test_fast_presses_arrive_in_order_without_seq(app_client):
         client.websocket_connect(TD_URL) as td,
         client.websocket_connect(PADS_URL) as pads,
     ):
-        assert _open_td(td)["data"]["state"]["pads"] is True
+        _open_td(td)
         hello = pads.receive_json()
         assert hello["type"] == "hello"
-        assert hello["data"]["pads"] is True
+        assert set(hello["data"]) == {"sid", "td_online"}
+        assert isinstance(hello["data"]["sid"], str)
         for n in range(1, 41):
             pads.send_json(_fx(n, n % 2))
         received = [_receive_until(td, "fx") for _ in range(40)]
@@ -138,41 +139,17 @@ def test_state_snapshot_and_gone_on_disconnect(app_client):
         assert _receive_until(td, "fx.gone")["data"] == {"sid": sid}
 
 
-def test_admin_switch_stops_relay(app_client):
-    client, services = app_client
-    by = {"tg_id": 1, "name": "Admin"}
-    with (
-        client.websocket_connect(TD_URL) as td,
-        client.websocket_connect(PADS_URL) as pads,
-    ):
-        _open_td(td)
-        sid = pads.receive_json()["data"]["sid"]
-
-        services.td.apply_control("pads", False, by)
-        while _receive_until(pads, "pads.status")["data"]["pads"]:
-            pass
-        assert _receive_until(td, "fx.gone")["data"] == {"sid": sid}
-        pads.send_json(_fx(1, 1))
-        pads.send_json({"v": 1, "type": "ping", "data": {"t": 1}})
-        _receive_until(pads, "pong")
-
-        services.td.apply_control("pads", True, by)
-        while not _receive_until(pads, "pads.status")["data"]["pads"]:
-            pass
-        pads.send_json(_fx(2, 1))
-        assert _receive_until(td, "fx")["data"]["n"] == 2
-
-
 def test_status_reports_td_connection(app_client):
     client, _services = app_client
     with client.websocket_connect(PADS_URL) as pads:
-        assert pads.receive_json()["data"]["td_online"] is False
+        hello = pads.receive_json()
+        assert hello["data"] == {"sid": hello["data"]["sid"], "td_online": False}
         with client.websocket_connect(TD_URL) as td:
             _open_td(td)
             status = _receive_until(pads, "pads.status")
-            assert status["data"]["td_online"] is True
+            assert status["data"] == {"td_online": True}
         status = _receive_until(pads, "pads.status")
-        assert status["data"]["td_online"] is False
+        assert status["data"] == {"td_online": False}
 
 
 def test_ping_heartbeat_and_bad_message(app_client, monkeypatch):
