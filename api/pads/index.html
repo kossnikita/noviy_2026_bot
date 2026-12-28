@@ -254,7 +254,9 @@ worker.onmessage = e => {
 
 /* ---------- channels: direct WS to TD and API relay, both hot standby ---------- */
 const HELLO_TIMEOUT_MS = 2000;
-const SILENCE_MS = 25000;
+// The API may stay silent for 10 s between heartbeats. The direct channel is always the one in use and
+// answers a ping every 2 s, so a dead one (Wi-Fi gone, no close frame) is noticed much sooner.
+const SILENCE_MS = { api: 25000, direct: 5000 };
 const makeSession = kind => ({
   kind, ws: null, ready: false, sid: '', n: 0, tries: 0, refused: false,
   authFailed: false, directError: '', generation: 0, lastSeen: 0, hadHello: false,
@@ -448,8 +450,8 @@ function everySecond() {
   const now = performance.now();
   for (const kind of ['api', 'direct']) {
     const s = sessions[kind];
-    // The server sends a heartbeat every 10 s: silence means a dead connection.
-    if (s.ws && now - s.lastSeen > SILENCE_MS) abortSession(s, 1006);
+    // Silence means a dead connection.
+    if (s.ws && now - s.lastSeen > SILENCE_MS[kind]) abortSession(s, 1006);
   }
   const a = activeKind && sessions[activeKind];
   if (!a || !a.ready) return;
