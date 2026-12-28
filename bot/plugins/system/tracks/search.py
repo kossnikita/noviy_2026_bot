@@ -25,6 +25,7 @@ from bot.plugins.system.tracks.ui import (
     candidates_keyboard,
     candidates_text,
     closed_text,
+    paused_text,
     prompt_keyboard,
     result_keyboard,
 )
@@ -71,6 +72,25 @@ async def show_closed(
         chat_id,
         card,
         closed_text(close_ts),
+        reply_markup=result_keyboard(
+            can_add_more=False, show_my_tracks=True
+        ),
+    )
+
+
+async def show_paused(
+    *,
+    bot: Bot,
+    chat_id: int,
+    state: FSMContext,
+    card: Optional[Card] = None,
+) -> Card:
+    await state.clear()
+    return await edit_or_send(
+        bot,
+        chat_id,
+        card,
+        paused_text(),
         reply_markup=result_keyboard(
             can_add_more=False, show_my_tracks=True
         ),
@@ -145,6 +165,16 @@ async def handle_query(
             deps=deps,
             card=card,
             close_ts=close_ts,
+        )
+        return
+
+    if await deps.is_paused():
+        deps.timeouts.cancel((chat_id, user_id))
+        await show_paused(
+            bot=resolved_bot,
+            chat_id=chat_id,
+            state=state,
+            card=card,
         )
         return
 

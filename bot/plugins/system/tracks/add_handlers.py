@@ -22,6 +22,7 @@ from bot.plugins.system.tracks.search import (
     PROMPT_TEXT,
     handle_query,
     show_closed,
+    show_paused,
 )
 from bot.plugins.system.tracks.states import TrackStates
 from bot.plugins.system.tracks.ui import (
@@ -36,6 +37,7 @@ from bot.plugins.system.tracks.ui import (
     confirm_text,
     format_duration,
     navigate_keyboard,
+    paused_text,
     prompt_keyboard,
     result_keyboard,
 )
@@ -92,6 +94,13 @@ def register_add_handlers(router: Router, deps: TracksDeps) -> None:
                     close_ts=close_ts,
                 )
                 return
+            if await deps.is_paused():
+                await show_paused(
+                    bot=bot,
+                    chat_id=int(message.chat.id),
+                    state=state,
+                )
+                return
             await state.set_state(TrackStates.waiting_query)
             await state.update_data(
                 card=None,
@@ -142,6 +151,14 @@ def register_add_handlers(router: Router, deps: TracksDeps) -> None:
                 deps=deps,
                 card=card,
                 close_ts=close_ts,
+            )
+            return
+        if await deps.is_paused():
+            await show_paused(
+                bot=bot,
+                chat_id=chat_id,
+                state=state,
+                card=card,
             )
             return
         await state.set_state(TrackStates.waiting_query)
@@ -404,6 +421,17 @@ def register_add_handlers(router: Router, deps: TracksDeps) -> None:
                 chat_id,
                 card,
                 closed_text(close_ts),
+                reply_markup=result_keyboard(
+                    can_add_more=False, show_my_tracks=True
+                ),
+            )
+            return
+        if result.status == "paused":
+            await edit_or_send(
+                bot,
+                chat_id,
+                card,
+                paused_text(),
                 reply_markup=result_keyboard(
                     can_add_more=False, show_my_tracks=True
                 ),

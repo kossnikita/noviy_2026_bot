@@ -120,7 +120,7 @@ async def check_miniapp_admin(request: Request) -> tuple[int, str | None]:
         return (503, "Mini App services unavailable")
     try:
         is_admin = await asyncio.to_thread(
-            services.users.is_admin, validation.user.id
+            services.users.is_active_admin, validation.user.id
         )
     except Exception:
         logger.exception(
@@ -130,7 +130,7 @@ async def check_miniapp_admin(request: Request) -> tuple[int, str | None]:
         return (503, "Mini App authorization unavailable")
     if not is_admin:
         logger.info(
-            "MiniApp access denied user_id=%s: is_admin=False",
+            "MiniApp access denied user_id=%s: active admin required",
             validation.user.id,
         )
         return (403, "Admin access required")

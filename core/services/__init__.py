@@ -49,7 +49,7 @@ from core.services.td import (
     parse_face_caption,
 )
 from core.services.tracks import AddTrackResult, TrackRecord, TracksService
-from core.services.users import UserService
+from core.services.users import UserCounts, UserService
 from core.services.voucher_messages import (
     CleanupCandidate,
     VoucherMessageService,
@@ -59,6 +59,7 @@ from core.services.vouchers import VoucherService
 __all__ = [
     "ServiceError",
     "UserService",
+    "UserCounts",
     "AdminOverview",
     "AdminService",
     "AdminTrackItem",

@@ -331,25 +331,44 @@ Upsert (создаёт или обновляет).
 
 - подпись проверяется HMAC-SHA256 с `BOT_TOKEN` и константой `WebAppData`;
 - `auth_date` должен быть не старше 24 часов;
-- пользователь должен иметь `users.is_admin=True`.
+- пользователь должен быть активным администратором: `users.is_admin=True` и `users.is_blacklisted=False`.
 
-Ошибки: `401` при отсутствии/невалидном/просроченном initData, `403` если пользователь не админ, `503` если аутентификация не настроена.
+Ошибки: `401` при отсутствии/невалидном/просроченном initData, `403` если пользователь не активный админ, `503` если аутентификация не настроена.
 
-### `GET /miniapp/me`
+### Обзор и доступ
 
-Возвращает данные текущего администратора из валидированного initData.
+- `GET /miniapp/me` — данные текущего администратора из валидированного initData.
+- `GET /miniapp/overview` — `{access, users, tracks, finance}` для домашнего экрана: переключатели доступа, счётчики пользователей, состояние приёма треков и краткая сводка финансов.
+- `PUT /miniapp/access/new-users` `{enabled: bool}` — идемпотентно включает/выключает приём новых пользователей.
+- `PUT /miniapp/access/guest-features` `{enabled: bool}` — идемпотентно включает/выключает гостевые команды и медиа.
 
-### `GET /miniapp/tracks`
+### Пользователи
 
-Параметры: `limit` (1..200, default 50), `offset` (>= 0). Возвращает `{items, total}`, сортировка новые сверху; элементы содержат поля трека, `author_label`, данные автора и `added_at`.
+- `GET /miniapp/users?q=&limit=&offset=` — поиск по ID, username, имени и фамилии, `{items, total}` (`limit` 1..100).
+- `POST /miniapp/users` — создать пользователя по `id`; поля `username`, `first_name`, `last_name`, `is_admin`, `is_blacklisted`. Дубликат ID → `409`.
+- `GET /miniapp/users/{user_id}` — карточка пользователя.
+- `PATCH /miniapp/users/{user_id}` — частичное обновление; явный `null` или пустая строка очищают текстовые поля. Нельзя снять `is_admin` или включить `is_blacklisted` самому себе → `409`.
 
-### `GET /miniapp/tracks/settings`
+### Треки
 
-Возвращает `{max_tracks_per_user, max_track_duration_ms, tracks_close_at_ts, tracks_closed, event_timezone}`.
+- `GET /miniapp/tracks` — параметры `limit` (1..200, default 50), `offset` (>= 0); `{items, total}`, новые сверху.
+- `GET /miniapp/tracks/settings` — `{max_tracks_per_user, max_track_duration_ms, tracks_close_at_ts, tracks_closed, tracks_accepting_enabled, tracks_accepting, event_timezone}`.
+- `PATCH /miniapp/tracks/settings` — только тонкие настройки: `max_tracks_per_user` (int ≥ 0), `max_track_duration_ms` (int > 0), `tracks_close_at_ts` (Unix UTC > 0 или `null`). Таймер и анонс обрабатываются `SettingsService.apply_track_settings`.
+- `PUT /miniapp/tracks/acceptance` `{enabled: bool}` — ручной переключатель приёма новых треков. Не меняет `tracks_close_at_ts`, отметку анонса и задания автозакрытия; при истёкшем таймере приём остаётся закрытым.
 
-### `PATCH /miniapp/tracks/settings`
+### Финансы
 
-Частичное обновление настроек треков: `max_tracks_per_user` (int ≥ 0), `max_track_duration_ms` (int > 0), `tracks_close_at_ts` (Unix UTC > 0 или `null` для сброса). Применяется через `SettingsService.apply_track_settings`; возвращает обновлённый snapshot. Ошибки валидации — `422`.
+Финансы используют те же `GUEST_FEE_AMOUNT`, `GUEST_FEE_CURRENCY`, `GUEST_FEE_TOLERANCE_PERCENT`, что и бот. Если взнос не настроен, `GET /miniapp/finance` возвращает `available=false`, а действия с оплатами — `503`.
+
+- `GET /miniapp/finance` — доступность, взнос, число оплативших/неоплативших, суммы по валютам.
+- `POST /miniapp/finance/manual/lookup` `{query}` — поиск кандидата; `{status, candidate}`.
+- `POST /miniapp/finance/manual/payments` `{query, user_id}` — повторно проверяет кандидата и создаёт оплату 1×; `{status, payment}` (`created` или `already_paid`).
+- `POST /miniapp/finance/statements/analyze` (multipart `file`) — PDF до 20 МиБ; возвращает `{rows, errors}`. Строки содержат статус (`pending`, `already_paid`, `name_not_found`, `wrong_amount`, `wrong_currency`, `blocked`), кандидата, сумму, валюту, тип `1×`/`2×` и причину.
+- `POST /miniapp/finance/statements/confirm` `{user_id, amount_minor, currency, guests_covered, details}` — подтверждает строку; сумма и число гостей перепроверяются по `FeeConfig`; повтор возвращает `already_paid`.
+- `GET /miniapp/finance/payments?limit=&offset=` — активные оплаты; `GET /miniapp/finance/payments/{id}` — карточка активной оплаты.
+- `POST /miniapp/finance/payments/{id}/second-user/lookup` `{query}` — поиск второго участника; `POST /miniapp/finance/payments/{id}/second-user` `{user_id}` — назначение.
+- `POST /miniapp/finance/payments/{id}/cancel` — отмена оплаты с фиксацией `cancelled_by`.
+- `GET /miniapp/finance/unpaid?limit=&offset=` — список неоплативших.
 
 ## WebSocket: Player
 

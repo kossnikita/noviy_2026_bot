@@ -1,12 +1,10 @@
 <script lang="ts">
-  import type {
-    TrackSettings,
-    TrackSettingsPatch,
-  } from '../api';
+  import type { TrackSettings, TrackSettingsPatch } from '../api';
   import {
     formatDurationMs,
     toLocalDateTimeInput,
     toUnixSeconds,
+    formatTimestamp,
   } from '../format';
 
   let {
@@ -37,14 +35,8 @@
     const nextDuration = String(
       Math.round(settings.max_track_duration_ms / 1000),
     );
-    const nextClose = toLocalDateTimeInput(
-      settings.tracks_close_at_ts,
-    );
-    const signature = JSON.stringify([
-      nextMax,
-      nextDuration,
-      nextClose,
-    ]);
+    const nextClose = toLocalDateTimeInput(settings.tracks_close_at_ts);
+    const signature = JSON.stringify([nextMax, nextDuration, nextClose]);
     if (signature !== lastSignature) {
       maxTracks = nextMax;
       durationSeconds = nextDuration;
@@ -57,12 +49,25 @@
   const limitPresets = [0, 1, 3, 5, 10];
   const durationPresets = [180, 240, 270, 300];
 
+  const dirty = $derived.by(() => {
+    if (!settings) {
+      return false;
+    }
+    return (
+      maxTracks.trim() !== String(settings.max_tracks_per_user) ||
+      durationSeconds.trim() !==
+        String(Math.round(settings.max_track_duration_ms / 1000)) ||
+      closeLocal.trim() !==
+        toLocalDateTimeInput(settings.tracks_close_at_ts)
+    );
+  });
+
   function valueOf(event: Event): string {
     return (event.currentTarget as HTMLInputElement).value;
   }
 
   async function submit(): Promise<void> {
-    if (!settings || saving) {
+    if (!settings || saving || !dirty) {
       return;
     }
     validationError = null;
@@ -96,17 +101,14 @@
       patch.max_track_duration_ms = durationMs;
     }
 
-    const currentClose = toLocalDateTimeInput(
-      settings.tracks_close_at_ts,
-    );
+    const currentClose = toLocalDateTimeInput(settings.tracks_close_at_ts);
     if (closeLocal.trim() !== currentClose) {
       if (!closeLocal.trim()) {
         patch.tracks_close_at_ts = null;
       } else {
         const closeTs = toUnixSeconds(closeLocal);
         if (closeTs === null || closeTs <= 0) {
-          validationError =
-            'Укажите корректные дату и время закрытия.';
+          validationError = 'Укажите корректные дату и время закрытия.';
           return;
         }
         patch.tracks_close_at_ts = closeTs;
@@ -114,51 +116,38 @@
     }
 
     if (Object.keys(patch).length === 0) {
-      validationError = 'Нет изменений для сохранения.';
       return;
     }
     await onSave(patch);
   }
 </script>
 
-<section class="card">
-  <div class="section-head">
-    <div>
-      <h2>Настройки треков</h2>
-      <p class="hint">
-        {#if settings}
-          {settings.tracks_closed
-            ? 'Сейчас приём треков закрыт'
-            : 'Сейчас приём треков открыт'}
-          · часовой пояс {settings.event_timezone}
-        {:else}
-          Параметры приёма треков
-        {/if}
-      </p>
-    </div>
-  </div>
-
+<section class="panel">
   {#if loading && !settings}
-    <p class="state">Загрузка настроек…</p>
+    <div class="panel-padded">
+      <p class="subtitle">Загрузка настроек…</p>
+    </div>
   {:else if !settings}
-    {#if error}
-      <p class="error">{error}</p>
-    {/if}
+    <div class="panel-padded">
+      {#if error}
+        <p class="alert error" role="alert">{error}</p>
+      {/if}
+    </div>
   {:else}
     <form
-      class="settings"
+      class="form"
       onsubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <div class="field-group">
+      <div class="field">
         <label for="max-tracks">Лимит треков на пользователя</label>
         <div class="presets">
           {#each limitPresets as preset (preset)}
             <button
               type="button"
-              class={`chip ${Number(maxTracks) === preset ? 'selected' : ''}`}
+              class={`preset ${Number(maxTracks) === preset ? 'active' : ''}`}
               onclick={() => {
                 maxTracks = String(preset);
               }}
@@ -180,18 +169,16 @@
           }}
           disabled={saving}
         />
-        <p class="hint">0 — без ограничений.</p>
+        <p class="field-hint">0 — без ограничений.</p>
       </div>
 
-      <div class="field-group">
-        <label for="max-duration">
-          Максимальная длительность, сек
-        </label>
+      <div class="field">
+        <label for="max-duration">Максимальная длительность, сек</label>
         <div class="presets">
           {#each durationPresets as preset (preset)}
             <button
               type="button"
-              class={`chip ${Number(durationSeconds) === preset ? 'selected' : ''}`}
+              class={`preset ${Number(durationSeconds) === preset ? 'active' : ''}`}
               onclick={() => {
                 durationSeconds = String(preset);
               }}
@@ -213,13 +200,13 @@
           }}
           disabled={saving}
         />
-        <p class="hint">
-          Сейчас: {formatDurationMs(settings.max_track_duration_ms)}
+        <p class="field-hint">
+          Сейчас: {formatDurationMs(settings.max_track_duration_ms)}.
         </p>
       </div>
 
-      <div class="field-group">
-        <label for="close-at">Закрыть приём треков</label>
+      <div class="field">
+        <label for="close-at">Закрыть приём треков по таймеру</label>
         <div class="inline-field">
           <input
             id="close-at"
@@ -238,33 +225,38 @@
             }}
             disabled={saving || !closeLocal}
           >
-            Сбросить
+            Снять
           </button>
         </div>
-        <p class="hint">
-          Время указывается в вашем локальном часовом поясе.
-          {#if settings.tracks_close_at_ts}
-            Сейчас: {toLocalDateTimeInput(
-              settings.tracks_close_at_ts,
-            ).replace('T', ' ')}
-          {/if}
+        <p class="field-hint">
+          Время в вашем локальном часовом поясе. Часовой пояс события:
+          {settings.event_timezone}.
+        </p>
+        {#if settings.tracks_close_at_ts}
+          <p class="field-hint">
+            Текущий таймер: {formatTimestamp(settings.tracks_close_at_ts)}.
+          </p>
+        {/if}
+        <p class="field-hint">
+          Ручной переключатель приёма на главном экране не меняет этот
+          таймер.
         </p>
       </div>
 
       {#if validationError}
-        <p class="error">{validationError}</p>
+        <p class="alert error" role="alert">{validationError}</p>
       {/if}
       {#if error}
-        <p class="error">{error}</p>
+        <p class="alert error" role="alert">{error}</p>
       {/if}
 
       <div class="actions">
         <button
           type="submit"
           class="btn primary"
-          disabled={saving}
+          disabled={saving || !dirty}
         >
-          {saving ? 'Сохранение…' : 'Сохранить настройки'}
+          Сохранить настройки
         </button>
       </div>
     </form>

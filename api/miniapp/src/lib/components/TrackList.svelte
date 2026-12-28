@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { formatDateTime } from '../format';
   import type { TrackItem } from '../api';
+  import { formatDateTime } from '../format';
+  import Pager from './Pager.svelte';
 
   let {
     items,
@@ -21,41 +22,27 @@
     onPrev: () => void;
     onNext: () => void;
   } = $props();
-
-  let totalPages = $derived(Math.max(1, Math.ceil(total / pageSize)));
-  let from = $derived(total === 0 ? 0 : page * pageSize + 1);
-  let to = $derived(Math.min(total, (page + 1) * pageSize));
 </script>
 
-<section class="card">
-  <div class="section-head">
-    <div>
-      <h2>Треки</h2>
-      <p class="hint">
-        {#if total > 0}
-          Показано {from}–{to} из {total}
-        {:else}
-          Всего: 0
-        {/if}
-      </p>
+<section class="panel">
+  {#if loading && items.length === 0}
+    <div class="panel-padded">
+      <p class="subtitle">Загрузка треков…</p>
     </div>
-  </div>
-
-  {#if loading}
-    <p class="state">Загрузка треков…</p>
   {:else if error}
-    <p class="error">{error}</p>
+    <div class="panel-padded">
+      <p class="alert error" role="alert">{error}</p>
+    </div>
   {:else if items.length === 0}
-    <p class="state">Треков пока нет.</p>
+    <div class="panel-padded">
+      <p class="subtitle">Треков пока нет. Их добавляют через бота.</p>
+    </div>
   {:else}
-    <ol class="track-list">
+    <ol class="panel-list">
       {#each items as track, index (track.id)}
-        <li class="track">
-          <span class="track-num" aria-hidden="true">
-            {page * pageSize + index + 1}
-          </span>
-          <div class="track-main">
-            <div class="track-title">
+        <li class="row-static">
+          <div>
+            <div class="row-title">
               {#if track.url}
                 <a
                   href={track.url}
@@ -68,34 +55,16 @@
                 {track.artist} — {track.name}
               {/if}
             </div>
-            <div class="track-meta">
-              <span>{track.author_label}</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatDateTime(track.added_at)}</span>
+            <div class="row-meta">
+              {track.author_label} · {formatDateTime(track.added_at)}
             </div>
           </div>
+          <span class="row-side" aria-hidden="true">
+            {page * pageSize + index + 1}
+          </span>
         </li>
       {/each}
     </ol>
-
-    <div class="pager">
-      <button
-        type="button"
-        class="btn"
-        onclick={onPrev}
-        disabled={loading || page <= 0}
-      >
-        Назад
-      </button>
-      <span class="hint">Страница {page + 1} из {totalPages}</span>
-      <button
-        type="button"
-        class="btn"
-        onclick={onNext}
-        disabled={loading || page + 1 >= totalPages}
-      >
-        Вперёд
-      </button>
-    </div>
+    <Pager {total} {page} {pageSize} {loading} onPage={(next) => (next < page ? onPrev() : onNext())} />
   {/if}
 </section>

@@ -12,6 +12,10 @@ async def is_tracks_closed(
     return await asyncio.to_thread(settings.is_tracks_closed)
 
 
+async def is_tracks_paused(settings: SettingsService) -> bool:
+    return await asyncio.to_thread(settings.is_tracks_paused)
+
+
 async def max_tracks_per_user(
     settings: SettingsService, fallback: int
 ) -> int:

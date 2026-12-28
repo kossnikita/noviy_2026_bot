@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Callable, Iterable, Optional
 
 from moneyed import Money
 
+from core.errors import ServiceError
 from core.models import GuestPayment, User
 from core.services.guest_payments.fee import FeeConfig
 from core.services.guest_payments.matching import match_candidate
@@ -62,6 +64,7 @@ class RowOutcome:
     payment_id: Optional[int] = None
     second_anonymous: bool = False
     details: str = ""
+    date: str = ""
 
 
 @dataclass
@@ -137,6 +140,7 @@ class GuestPaymentsWorkflowService:
                 amount=entry.amount,
                 guests_covered=guests_covered,
                 details=entry.details_raw,
+                date=entry.date,
             )
 
         stmt = StatementSession(errors=list(parsed.errors))
@@ -269,6 +273,42 @@ class GuestPaymentsWorkflowService:
             created_by=actor_id,
         )
 
+    def confirm_statement_charge(
+        self,
+        *,
+        user_id: int,
+        amount_minor: int,
+        currency: str,
+        guests_covered: int,
+        details: Optional[str],
+        fee: FeeConfig,
+        actor_id: int,
+    ) -> GuestPaymentRecordResult:
+        cur = str(currency or "").strip().upper()
+        if cur != fee.currency_code:
+            raise ServiceError(
+                422, "Валюта не совпадает с настроенным взносом"
+            )
+        amount_value = int(amount_minor)
+        guests = int(guests_covered)
+        if amount_value <= 0 or guests not in (1, 2):
+            raise ServiceError(422, "Некорректная сумма или число гостей")
+        major = Decimal(amount_value) / (Decimal(10) ** fee.exponent)
+        if fee.to_minor(major) != amount_value:
+            raise ServiceError(422, "Некорректная сумма взноса")
+        matched = fee.match_guests_covered(major)
+        if matched != guests:
+            raise ServiceError(422, "Сумма не соответствует взносу")
+        return self.payments.record_payment(
+            user_id=int(user_id),
+            amount_minor=amount_value,
+            currency=fee.currency_code,
+            guests_covered=guests,
+            source="pdf",
+            payer_details=(details or "").strip() or None,
+            created_by=actor_id,
+        )
+
     def confirm_manual_payment(
         self,
         query_text: str,
@@ -286,6 +326,25 @@ class GuestPaymentsWorkflowService:
             payer_details=query_text,
             created_by=actor_id,
         )
+
+    def _paid_view(self, payment: GuestPayment) -> PaidPaymentView:
+        first_user = self.users.get(int(payment.user_id))
+        second_user = (
+            self.users.get(int(payment.second_user_id))
+            if payment.second_user_id is not None
+            else None
+        )
+        return PaidPaymentView(
+            payment=payment,
+            first_user=first_user,
+            second_user=second_user,
+        )
+
+    def get_paid_payment(self, payment_id: int) -> Optional[PaidPaymentView]:
+        payment = self.payments.get_payment(payment_id)
+        if payment is None:
+            return None
+        return self._paid_view(payment)
 
     def list_paid_page(
         self, *, limit: int = 10, offset: int = 0

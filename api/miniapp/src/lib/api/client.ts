@@ -1,5 +1,3 @@
-import { getTelegramInitData } from './telegram';
-
 export class ApiError extends Error {
   status: number;
 
@@ -16,47 +14,6 @@ export interface RequestOptions {
   initData?: string;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
-}
-
-export interface MiniAppUser {
-  id: number;
-  username?: string | null;
-  first_name?: string | null;
-  last_name?: string | null;
-  is_admin: boolean;
-}
-
-export interface TrackItem {
-  id: number;
-  spotify_id: string;
-  name: string;
-  artist: string;
-  url?: string | null;
-  added_by: number;
-  added_at?: string | null;
-  author_username?: string | null;
-  author_first_name?: string | null;
-  author_last_name?: string | null;
-  author_label: string;
-}
-
-export interface TrackPage {
-  items: TrackItem[];
-  total: number;
-}
-
-export interface TrackSettings {
-  max_tracks_per_user: number;
-  max_track_duration_ms: number;
-  tracks_close_at_ts?: number | null;
-  tracks_closed: boolean;
-  event_timezone: string;
-}
-
-export interface TrackSettingsPatch {
-  max_tracks_per_user?: number;
-  max_track_duration_ms?: number;
-  tracks_close_at_ts?: number | null;
 }
 
 const API_BASE = '/api/miniapp';
@@ -78,12 +35,29 @@ function errorDetail(payload: unknown): string | null {
   return null;
 }
 
+export function queryString(
+  params: Record<string, string | number | null | undefined>,
+): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') {
+      continue;
+    }
+    search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
   const initData = (
-    options.initData ?? getTelegramInitData()
+    options.initData ??
+    (typeof window !== 'undefined'
+      ? (window.Telegram?.WebApp?.initData ?? '')
+      : '')
   ).trim();
   if (!initData) {
     throw new ApiError(
@@ -102,8 +76,12 @@ export async function apiRequest<T>(
     signal: options.signal,
   };
   if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(options.body);
+    if (options.body instanceof FormData) {
+      init.body = options.body;
+    } else {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(options.body);
+    }
   }
   let response: Response;
   try {
@@ -114,7 +92,7 @@ export async function apiRequest<T>(
     }
     throw new ApiError(
       0,
-      'Не удалось связаться с сервером. Проверьте подключение.',
+      'Не удалось связаться с сервером. Проверьте подключение и повторите.',
     );
   }
   let payload: unknown = null;
@@ -128,6 +106,9 @@ export async function apiRequest<T>(
   }
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('miniapp-auth-error'));
+      }
       throw new ApiError(
         response.status,
         'Сессия устарела — откройте Mini App заново из Telegram.',
@@ -135,44 +116,8 @@ export async function apiRequest<T>(
     }
     throw new ApiError(
       response.status,
-      errorDetail(payload) ??
-        `Ошибка запроса (${response.status})`,
+      errorDetail(payload) ?? `Ошибка запроса (${response.status})`,
     );
   }
   return payload as T;
-}
-
-export function fetchMe(
-  options: RequestOptions = {},
-): Promise<MiniAppUser> {
-  return apiRequest<MiniAppUser>('/me', options);
-}
-
-export function fetchTracks(
-  limit = 50,
-  offset = 0,
-  options: RequestOptions = {},
-): Promise<TrackPage> {
-  const params = new URLSearchParams({
-    limit: String(limit),
-    offset: String(offset),
-  });
-  return apiRequest<TrackPage>(`/tracks?${params.toString()}`, options);
-}
-
-export function fetchTrackSettings(
-  options: RequestOptions = {},
-): Promise<TrackSettings> {
-  return apiRequest<TrackSettings>('/tracks/settings', options);
-}
-
-export function patchTrackSettings(
-  patch: TrackSettingsPatch,
-  options: RequestOptions = {},
-): Promise<TrackSettings> {
-  return apiRequest<TrackSettings>('/tracks/settings', {
-    ...options,
-    method: 'PATCH',
-    body: patch,
-  });
 }

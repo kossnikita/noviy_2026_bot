@@ -1,202 +1,246 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { resolve } from '$app/paths';
   import {
-    ApiError,
-    fetchMe,
-    fetchTracks,
-    fetchTrackSettings,
-    patchTrackSettings,
-  } from '../lib/api';
-  import type {
-    MiniAppUser,
-    TrackItem,
-    TrackSettings,
-    TrackSettingsPatch,
-  } from '../lib/api';
-  import { initTelegramApp } from '../lib/telegram';
-  import TrackList from '../lib/components/TrackList.svelte';
-  import TrackSettingsPanel from '../lib/components/TrackSettings.svelte';
+    fetchOverview,
+    setGuestFeaturesAccess,
+    setNewUsersAccess,
+    setTrackAcceptance,
+    type Overview,
+  } from '#lib/api/index.ts';
+  import ChannelSwitch from '#lib/components/ChannelSwitch.svelte';
+  import {
+    financeSummaryText,
+    trackAcceptanceState,
+    trackTimerNote,
+    usersSummaryText,
+  } from '#lib/domain.ts';
+  import { formatDurationMs, formatMoney, pluralize } from '#lib/format.ts';
+  import { session } from '#lib/session.svelte.ts';
+  import { toast } from '#lib/toast.svelte.ts';
 
-  const PAGE_SIZE = 50;
+  let overview = $state<Overview | null>(null);
+  let loading = $state(true);
+  let loadError = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
+  let pending = $state<'new-users' | 'guest-features' | 'tracks' | null>(null);
 
-  let telegram = $state(initTelegramApp());
-  let user = $state<MiniAppUser | null>(null);
-  let tracks = $state<TrackItem[]>([]);
-  let total = $state(0);
-  let page = $state(0);
-  let tracksLoading = $state(true);
-  let tracksError = $state<string | null>(null);
-  let settings = $state<TrackSettings | null>(null);
-  let settingsLoading = $state(true);
-  let settingsError = $state<string | null>(null);
-  let saving = $state(false);
-  let sessionExpired = $state(false);
-  let toast = $state<string | null>(null);
-  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  const trackState = $derived(
+    overview ? trackAcceptanceState(overview.tracks) : null,
+  );
 
-  function showToast(message: string): void {
-    toast = message;
-    if (toastTimer) {
-      clearTimeout(toastTimer);
-    }
-    toastTimer = setTimeout(() => {
-      toast = null;
-      toastTimer = null;
-    }, 2500);
-  }
-
-  function handleError(err: unknown): string {
-    if (err instanceof ApiError) {
-      if (err.status === 401 || err.status === 403) {
-        sessionExpired = true;
-      }
-      return err.message;
-    }
-    return 'Произошла ошибка. Попробуйте ещё раз.';
-  }
-
-  async function loadTracks(targetPage: number): Promise<void> {
-    tracksLoading = true;
-    tracksError = null;
+  async function load(): Promise<void> {
+    loading = true;
+    loadError = null;
     try {
-      const data = await fetchTracks(
-        PAGE_SIZE,
-        targetPage * PAGE_SIZE,
-      );
-      tracks = data.items;
-      total = data.total;
-      page = targetPage;
-    } catch (err) {
-      tracksError = handleError(err);
+      overview = await fetchOverview();
+    } catch (error) {
+      loadError = session.errorMessage(error);
     } finally {
-      tracksLoading = false;
+      loading = false;
     }
   }
 
-  async function loadSettings(): Promise<void> {
-    settingsLoading = true;
-    settingsError = null;
-    try {
-      settings = await fetchTrackSettings();
-    } catch (err) {
-      settingsError = handleError(err);
-    } finally {
-      settingsLoading = false;
-    }
-  }
-
-  async function bootstrap(): Promise<void> {
-    if (!telegram.available) {
-      return;
-    }
-    try {
-      user = await fetchMe();
-    } catch (err) {
-      handleError(err);
-      tracksLoading = false;
-      settingsLoading = false;
-      return;
-    }
-    await Promise.all([loadTracks(0), loadSettings()]);
-  }
-
-  async function saveSettings(
-    patch: TrackSettingsPatch,
+  async function toggleAccess(
+    kind: 'new-users' | 'guest-features',
+    enabled: boolean,
   ): Promise<void> {
-    saving = true;
-    settingsError = null;
-    try {
-      settings = await patchTrackSettings(patch);
-      showToast('Настройки сохранены');
-    } catch (err) {
-      settingsError = handleError(err);
-    } finally {
-      saving = false;
-    }
-  }
-
-  function changePage(next: number): void {
-    if (next < 0 || tracksLoading) {
+    if (!overview || pending) {
       return;
     }
-    void loadTracks(next);
+    pending = kind;
+    actionError = null;
+    try {
+      const access =
+        kind === 'new-users'
+          ? await setNewUsersAccess(enabled)
+          : await setGuestFeaturesAccess(enabled);
+      overview = { ...overview, access };
+      toast.show(
+        kind === 'new-users'
+          ? enabled
+            ? 'Приём новых пользователей открыт'
+            : 'Приём новых пользователей закрыт'
+          : enabled
+            ? 'Гостевые команды и медиа включены'
+            : 'Гостевые команды и медиа выключены',
+      );
+    } catch (error) {
+      actionError = session.errorMessage(error);
+    } finally {
+      pending = null;
+    }
   }
 
-  function reloadApp(): void {
-    window.location.reload();
+  async function toggleTracks(enabled: boolean): Promise<void> {
+    if (!overview || pending) {
+      return;
+    }
+    pending = 'tracks';
+    actionError = null;
+    try {
+      const settings = await setTrackAcceptance(enabled);
+      overview = {
+        ...overview,
+        tracks: {
+          ...overview.tracks,
+          accepting_enabled: settings.tracks_accepting_enabled,
+          accepting: settings.tracks_accepting,
+          closed: settings.tracks_closed,
+          close_at_ts: settings.tracks_close_at_ts,
+          max_tracks_per_user: settings.max_tracks_per_user,
+          max_track_duration_ms: settings.max_track_duration_ms,
+        },
+      };
+      toast.show(
+        settings.tracks_accepting_enabled
+          ? 'Приём новых треков открыт'
+          : 'Приём новых треков приостановлен',
+      );
+    } catch (error) {
+      actionError = session.errorMessage(error);
+    } finally {
+      pending = null;
+    }
   }
 
   onMount(() => {
-    void bootstrap();
+    void load();
   });
 </script>
 
 <svelte:head>
-  <title>Админ-панель — треки</title>
+  <title>Пульт</title>
 </svelte:head>
 
-<main class="app">
-  <header class="top">
+<div class="screen">
+  <header class="screen-head">
     <div>
-      <h1>Админ-панель</h1>
-      {#if user}
-        <p class="hint">
-          {user.first_name || user.username || 'Администратор'}
+      <h1 class="home-title">Пульт</h1>
+      {#if session.user}
+        <p class="subtitle">
+          {session.user.first_name || session.user.username || 'Администратор'}
+          {#if session.user.username}
+            · @{session.user.username}
+          {/if}
         </p>
       {/if}
     </div>
-    {#if settings}
-      <span class={`badge ${settings.tracks_closed ? 'closed' : ''}`}>
-        {settings.tracks_closed
-          ? 'Приём треков закрыт'
-          : 'Приём треков открыт'}
-      </span>
-    {/if}
   </header>
 
-  {#if !telegram.available}
-    <section class="card notice">
-      <h2>Откройте Mini App из Telegram</h2>
-      <p class="hint">
-        Эта панель работает только внутри Telegram. Нажмите «Открыть
-        Mini App» в админ-панели бота.
-      </p>
+  {#if loading && !overview}
+    <section class="panel panel-padded">
+      <div class="loading-line" aria-hidden="true"></div>
+      <p class="subtitle">Загрузка состояния…</p>
     </section>
-  {:else if sessionExpired}
-    <section class="card notice">
-      <h2>Сессия устарела</h2>
-      <p class="hint">
-        Откройте Mini App заново из Telegram. Если не помогло —
-        убедитесь, что у вас есть права администратора.
-      </p>
-      <button class="btn primary" onclick={reloadApp}>
-        Обновить
-      </button>
+  {:else if loadError && !overview}
+    <section class="panel notice">
+      <p class="alert error" role="alert">{loadError}</p>
+      <div class="actions">
+        <button class="btn primary" type="button" onclick={() => void load()}>
+          Повторить
+        </button>
+      </div>
     </section>
-  {:else}
-    {#if settingsError && !settings}
-      <p class="error">{settingsError}</p>
+  {:else if overview && trackState}
+    {#if actionError}
+      <p class="alert error" role="alert">{actionError}</p>
     {/if}
-    <TrackSettingsPanel
-      {settings}
-      loading={settingsLoading}
-      {saving}
-      error={settingsError}
-      onSave={saveSettings}
-    />
-    <TrackList
-      items={tracks}
-      {total}
-      {page}
-      pageSize={PAGE_SIZE}
-      loading={tracksLoading}
-      error={tracksError}
-      onPrev={() => changePage(page - 1)}
-      onNext={() => changePage(page + 1)}
-    />
-  {/if}
 
-  {#if toast}
-    <div class="toast" role="status">{toast}</div>
+    <section aria-labelledby="management-label">
+      <h2 class="group-label" id="management-label">Управление</h2>
+      <div class="panel">
+        <ul class="panel-list">
+          <li>
+            <ChannelSwitch
+              checked={overview.access.allow_new_users}
+              busy={pending === 'new-users'}
+              disabled={pending !== null && pending !== 'new-users'}
+              label="Приём новых пользователей"
+              description={overview.access.allow_new_users
+                ? 'Новые пользователи могут запускать бота'
+                : 'Новые пользователи не принимаются'}
+              lamp={overview.access.allow_new_users ? 'on' : 'off'}
+              onChange={(next) => void toggleAccess('new-users', next)}
+            />
+          </li>
+          <li>
+            <ChannelSwitch
+              checked={overview.access.guest_features_enabled}
+              busy={pending === 'guest-features'}
+              disabled={pending !== null && pending !== 'guest-features'}
+              label="Гостевые команды и медиа"
+              description={overview.access.guest_features_enabled
+                ? 'Команды и медиа для гостей включены'
+                : 'Команды и медиа для гостей выключены'}
+              lamp={overview.access.guest_features_enabled ? 'on' : 'off'}
+              onChange={(next) => void toggleAccess('guest-features', next)}
+            />
+          </li>
+          <li>
+            <ChannelSwitch
+              checked={trackState.checked}
+              busy={pending === 'tracks'}
+              disabled={trackState.disabled || (pending !== null && pending !== 'tracks')}
+              label="Приём новых треков"
+              description={trackState.description}
+              lamp={trackState.lamp}
+              onChange={(next) => void toggleTracks(next)}
+            />
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="sections-label">
+      <h2 class="group-label" id="sections-label">Разделы</h2>
+      <div class="panel">
+        <div class="panel-list">
+          <a class="row-link" href={resolve('/users')}>
+            <span>
+              <span class="row-title">Пользователи</span>
+              <span class="row-meta">
+                {usersSummaryText(overview.users)} · админов {overview.users.admins} · заблокировано {overview.users.banned}
+              </span>
+            </span>
+            <span class="row-side">
+              <span class="chevron" aria-hidden="true">›</span>
+            </span>
+          </a>
+          <a class="row-link" href={resolve('/tracks')}>
+            <span>
+              <span class="row-title">Треки</span>
+              <span class="row-meta">
+                {overview.tracks.total}
+                {pluralize(overview.tracks.total, ['трек', 'трека', 'треков'])} · лимит {overview.tracks.max_tracks_per_user === 0 ? 'без ограничений' : overview.tracks.max_tracks_per_user} · до {formatDurationMs(overview.tracks.max_track_duration_ms)}
+              </span>
+            </span>
+            <span class="row-side">
+              <span class="chevron" aria-hidden="true">›</span>
+            </span>
+          </a>
+          <a class="row-link" href={resolve('/finance')}>
+            <span>
+              <span class="row-title">Финансы</span>
+              <span class="row-meta">
+                {#if overview.finance.available}
+                  Взнос {formatMoney(overview.finance.fee_amount_minor, overview.finance.currency)}
+                  (±{overview.finance.tolerance_percent}%)
+                {:else}
+                  Взнос не настроен
+                {/if}
+              </span>
+            </span>
+            <span class="row-side">
+              {financeSummaryText(overview.finance)}
+              <span class="chevron" aria-hidden="true">›</span>
+            </span>
+          </a>
+        </div>
+      </div>
+      <p class="section-note">
+        {trackTimerNote(overview.tracks)}
+      </p>
+    </section>
   {/if}
-</main>
+</div>

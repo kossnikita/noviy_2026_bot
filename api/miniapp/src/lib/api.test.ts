@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   ApiError,
+  analyzeStatement,
   fetchTracks,
   patchTrackSettings,
   apiRequest,
@@ -83,6 +84,40 @@ describe('miniapp api client', () => {
           'Сессия устарела — откройте Mini App заново из Telegram.',
       });
     }
+  });
+
+  it('sends multipart FormData without a JSON content type', async () => {
+    let seenInit: RequestInit | undefined;
+    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      seenInit = init;
+      return fakeResponse(200, { rows: [], errors: [] });
+    }) as typeof fetch;
+    const file = new File(['%PDF-1.4'], 'statement.pdf', {
+      type: 'application/pdf',
+    });
+    await analyzeStatement(file, { initData: 'signed', fetchImpl });
+    const headers = seenInit?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBeUndefined();
+    expect(seenInit?.body).toBeInstanceOf(FormData);
+    expect(seenInit?.method).toBe('POST');
+  });
+
+  it('dispatches an auth event on 401', async () => {
+    const fetchImpl = (async () =>
+      fakeResponse(401, { detail: 'no' })) as typeof fetch;
+    let events = 0;
+    const listener = () => {
+      events += 1;
+    };
+    window.addEventListener('miniapp-auth-error', listener);
+    try {
+      await expect(
+        apiRequest('/me', { initData: 'x', fetchImpl }),
+      ).rejects.toBeInstanceOf(ApiError);
+    } finally {
+      window.removeEventListener('miniapp-auth-error', listener);
+    }
+    expect(events).toBe(1);
   });
 
   it('extracts FastAPI validation detail', async () => {

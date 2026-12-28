@@ -7,6 +7,7 @@ from bot.integrations.spotify_client import SpotifyClient
 from bot.plugins.system.tracks.access import (
     get_tracks_close_ts,
     is_tracks_closed,
+    is_tracks_paused,
     max_track_duration_ms,
     max_tracks_per_user,
 )
@@ -24,6 +25,9 @@ class TracksDeps:
 
     async def is_closed(self) -> tuple[bool, Optional[int]]:
         return await is_tracks_closed(self.settings)
+
+    async def is_paused(self) -> bool:
+        return await is_tracks_paused(self.settings)
 
     async def max_tracks(self) -> int:
         return await max_tracks_per_user(

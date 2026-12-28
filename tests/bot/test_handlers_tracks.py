@@ -59,6 +59,44 @@ async def test_tracks_plugin_track_and_mytracks_handlers(
 
 
 @pytest.mark.asyncio
+async def test_tracks_pause_blocks_new_tracks_but_keeps_my_tracks(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    services.settings.set_tracks_accepting_enabled(False)
+    services.tracks.create_track(
+        spotify_id="sp-paused-existing",
+        name="Existing Song",
+        artist="Artist",
+        url=None,
+        added_by=100,
+    )
+    ctx = BotContext(
+        services=services,
+        config=Config(bot_token="42:TEST", admin_id=admin_id),
+    )
+    plugin = Plugin(ctx)
+    dp = Dispatcher()
+    user_router = Router()
+    plugin.register_user(user_router)
+    dp.include_router(user_router)
+
+    await dp.feed_update(bot, _update(1, 100, 100, "/track"))
+    await dp.feed_update(bot, _update(2, 100, 100, "/mytracks"))
+
+    texts = [
+        req.method.text or ""
+        for req in session.requests
+        if isinstance(req.method, SendMessage)
+    ]
+    assert any("Приём новых треков приостановлен" in text for text in texts)
+    assert any("Existing Song" in text for text in texts)
+    assert not any("Отправьте ссылку Spotify" in text for text in texts)
+    assert services.settings.is_tracks_closed() == (False, None)
+
+
+@pytest.mark.asyncio
 async def test_tracks_list_admin_only_shows_track_author_and_time(
     db, bot_and_session, admin_id
 ):

@@ -99,9 +99,9 @@ Admin panel, player controls and other admin commands are available to every use
 
 ## Admin Mini App
 
-Administrators (`users.is_admin=True`) can open the Mini App from the «Открыть Mini App» button in `/admin`. It is served at `/miniapp/` and authenticated by Telegram WebApp `initData` (validated server-side with `BOT_TOKEN`); the app currently shows the track list and track settings. API routes live under `/api/miniapp/` and require the `X-Telegram-Init-Data` header.
+Administrators (`users.is_admin=True`, not blacklisted) can open the Mini App from the «Открыть Mini App» button in `/admin`. It is served at `/miniapp/` and authenticated by Telegram WebApp `initData` (validated server-side with `BOT_TOKEN`). The home screen shows the main switches and opens three sections: users (search, editing, adding, admin/ban flags), tracks (manual acceptance pause that does not change the auto-close timer, list and settings), and finance (guest payments overview, manual payments, PDF statement review, paid/unpaid lists, cancellation and second participant assignment). API routes live under `/api/miniapp/` and require the `X-Telegram-Init-Data` header. Finance requires `GUEST_FEE_AMOUNT`, `GUEST_FEE_CURRENCY` and `GUEST_FEE_TOLERANCE_PERCENT`.
 
-Frontend sources are in `api/miniapp/` (SvelteKit SPA, built to static files; Node is only needed for build):
+Frontend sources are in `api/miniapp/` (SvelteKit SPA with self-hosted fonts and the «Пульт» design system documented in `DESIGN.md`; built to static files; Node is only needed for build):
 
 ```bash
 cd api/miniapp

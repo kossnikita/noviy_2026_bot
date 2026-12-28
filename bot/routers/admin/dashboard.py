@@ -86,6 +86,7 @@ async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
         "max_duration_ms": track_settings.max_track_duration_ms,
         "close_ts": track_settings.tracks_close_at_ts,
         "closed": track_settings.tracks_closed,
+        "accepting_enabled": track_settings.tracks_accepting_enabled,
         "settings_available": overview.settings_available,
     }
 
@@ -122,6 +123,12 @@ def dashboard_text(state: dict[str, Any]) -> str:
                 f"Приём новых: {allow_label}",
                 f"Гостевые команды и медиа: {guest_label}",
                 f"Лимит треков: {_limit_text(int(state['max_tracks']))}",
+                "Приём новых треков: "
+                + (
+                    "приостановлен"
+                    if not state.get("accepting_enabled", True)
+                    else "открыт"
+                ),
                 "Закрытие треков: "
                 f"{_close_text(state.get('close_ts'), bool(state.get('closed')))}",
             ]

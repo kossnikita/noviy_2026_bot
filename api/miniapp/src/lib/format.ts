@@ -85,3 +85,106 @@ export function toLocalDateTimeInput(
     `T${pad(date.getHours())}:${pad(date.getMinutes())}`
   );
 }
+
+export function formatTimestamp(timestampSeconds: number | null | undefined): string {
+  if (timestampSeconds === null || timestampSeconds === undefined) {
+    return '—';
+  }
+  const date = new Date(Number(timestampSeconds) * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  return formatDateTime(date.toISOString());
+}
+
+function currencyDigits(currency: string): number {
+  try {
+    const options = new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency,
+    }).resolvedOptions();
+    return options.maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  KZT: '₸',
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  JPY: '¥',
+  RUB: '₽',
+};
+
+export function formatMoney(
+  amountMinor: number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (amountMinor === null || amountMinor === undefined || !currency) {
+    return '—';
+  }
+  const code = currency.trim().toUpperCase();
+  const digits = currencyDigits(code);
+  const major = Number(amountMinor) / 10 ** digits;
+  const symbol = CURRENCY_SYMBOLS[code] ?? code;
+  try {
+    const number = new Intl.NumberFormat('ru-RU', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: digits,
+    }).format(major);
+    return `${number} ${symbol}`;
+  } catch {
+    return `${major.toLocaleString('ru-RU')} ${symbol}`;
+  }
+}
+
+export function formatFullName(user: {
+  first_name?: string | null;
+  last_name?: string | null;
+}): string {
+  return [user.first_name, user.last_name]
+    .map((part) => (part ?? '').trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function userDisplayName(user: {
+  first_name?: string | null;
+  last_name?: string | null;
+  username?: string | null;
+  id?: number;
+}): string {
+  const full = formatFullName(user);
+  if (full) {
+    return full;
+  }
+  if (user.username) {
+    return `@${user.username}`;
+  }
+  return user.id ? `ID ${user.id}` : 'Без имени';
+}
+
+export function pluralize(
+  count: number,
+  forms: [string, string, string],
+): string {
+  const value = Math.abs(Math.trunc(count));
+  const mod10 = value % 10;
+  const mod100 = value % 100;
+  if (mod10 === 1 && mod100 !== 11) {
+    return forms[0];
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return forms[1];
+  }
+  return forms[2];
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} МиБ`;
+}

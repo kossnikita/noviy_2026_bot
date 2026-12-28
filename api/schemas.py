@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class _ORM(BaseModel):
@@ -279,6 +279,78 @@ class MiniAppTrackOut(BaseModel):
     author_label: str
 
 
+class MiniAppUserPage(BaseModel):
+    items: list[UserOut]
+    total: int
+
+
+class MiniAppUserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int = Field(gt=0, le=9223372036854775807)
+    username: Optional[str] = Field(default=None, max_length=64)
+    first_name: Optional[str] = Field(default=None, max_length=64)
+    last_name: Optional[str] = Field(default=None, max_length=64)
+    is_admin: bool = False
+    is_blacklisted: bool = False
+
+
+class MiniAppUserPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: Optional[str] = Field(default=None, max_length=64)
+    first_name: Optional[str] = Field(default=None, max_length=64)
+    last_name: Optional[str] = Field(default=None, max_length=64)
+    is_admin: Optional[bool] = None
+    is_blacklisted: Optional[bool] = None
+
+
+class MiniAppAccessOut(BaseModel):
+    allow_new_users: bool
+    guest_features_enabled: bool
+
+
+class MiniAppAccessPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class MiniAppUsersSummaryOut(BaseModel):
+    total: int
+    admins: int
+    banned: int
+
+
+class MiniAppFinanceSummaryOut(BaseModel):
+    available: bool
+    fee_amount_minor: Optional[int] = None
+    currency: Optional[str] = None
+    tolerance_percent: Optional[str] = None
+    unique_payers: int = 0
+    payments_count: int = 0
+    anonymous_halves: int = 0
+    totals_minor: dict[str, int] = Field(default_factory=dict)
+    unpaid_count: int = 0
+
+
+class MiniAppTracksSummaryOut(BaseModel):
+    total: int
+    accepting_enabled: bool
+    accepting: bool
+    closed: bool
+    close_at_ts: Optional[int] = None
+    max_tracks_per_user: int
+    max_track_duration_ms: int
+
+
+class MiniAppOverviewOut(BaseModel):
+    access: MiniAppAccessOut
+    users: MiniAppUsersSummaryOut
+    tracks: MiniAppTracksSummaryOut
+    finance: MiniAppFinanceSummaryOut
+
+
 class MiniAppTrackPage(BaseModel):
     items: list[MiniAppTrackOut]
     total: int
@@ -289,6 +361,8 @@ class MiniAppTrackSettingsOut(BaseModel):
     max_track_duration_ms: int
     tracks_close_at_ts: Optional[int] = None
     tracks_closed: bool
+    tracks_accepting_enabled: bool
+    tracks_accepting: bool
     event_timezone: str
 
 
@@ -298,3 +372,91 @@ class MiniAppTrackSettingsPatch(BaseModel):
     max_tracks_per_user: Optional[int] = None
     max_track_duration_ms: Optional[int] = None
     tracks_close_at_ts: Optional[int] = None
+
+
+class MiniAppCandidateOut(BaseModel):
+    user_id: int
+    username: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    is_blacklisted: bool = False
+
+
+class MiniAppCandidateLookupOut(BaseModel):
+    status: str
+    candidate: Optional[MiniAppCandidateOut] = None
+
+
+class MiniAppPaymentOut(BaseModel):
+    id: int
+    user_id: int
+    second_user_id: Optional[int] = None
+    first_user: Optional[UserOut] = None
+    second_user: Optional[UserOut] = None
+    amount_minor: int
+    currency: str
+    guests_covered: int
+    source: str
+    payer_details: Optional[str] = None
+    created_by: Optional[int] = None
+    created_at: datetime
+    cancelled_at: Optional[datetime] = None
+    cancelled_by: Optional[int] = None
+
+
+class MiniAppPaymentActionOut(BaseModel):
+    status: str
+    payment: Optional[MiniAppPaymentOut] = None
+
+
+class MiniAppPaymentPage(BaseModel):
+    items: list[MiniAppPaymentOut]
+    total: int
+
+
+class MiniAppUnpaidPage(BaseModel):
+    items: list[UserOut]
+    total: int
+
+
+class MiniAppLookupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=200)
+
+
+class MiniAppManualPaymentRequest(MiniAppLookupRequest):
+    user_id: int = Field(gt=0, le=9223372036854775807)
+
+
+class MiniAppSecondUserAttachRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int = Field(gt=0, le=9223372036854775807)
+
+
+class MiniAppStatementRowOut(BaseModel):
+    row_index: int
+    date: Optional[str] = None
+    status: str
+    reason: Optional[str] = None
+    candidate: Optional[MiniAppCandidateOut] = None
+    amount_minor: Optional[int] = None
+    currency: Optional[str] = None
+    guests_covered: int = 1
+    details: str = ""
+
+
+class MiniAppStatementAnalysisOut(BaseModel):
+    rows: list[MiniAppStatementRowOut]
+    errors: list[str] = []
+
+
+class MiniAppStatementConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int = Field(gt=0, le=9223372036854775807)
+    amount_minor: int = Field(gt=0)
+    currency: str = Field(min_length=3, max_length=3)
+    guests_covered: int = Field(ge=1, le=2)
+    details: Optional[str] = Field(default=None, max_length=1000)

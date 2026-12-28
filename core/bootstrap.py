@@ -29,6 +29,7 @@ def default_settings() -> dict[str, str]:
         SettingKey.MAX_TRACKS_PER_USER.value: str(max_tracks_per_user),
         SettingKey.TRACKS_CLOSE_AT_TS.value: "",
         SettingKey.TRACKS_CLOSE_ANNOUNCED_FOR_TS.value: "0",
+        SettingKey.TRACKS_ACCEPTING_ENABLED.value: "1",
     }
 
 

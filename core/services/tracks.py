@@ -48,7 +48,7 @@ class TrackRecord:
 
 @dataclass
 class AddTrackResult:
-    status: str  # ok | closed | limit | duplicate
+    status: str  # ok | closed | paused | limit | duplicate
     remaining: Optional[int] = None
     limit: Optional[int] = None
 
@@ -173,6 +173,17 @@ class TracksService:
             )
             if close_ts is not None and close_ts > 0 and now_ts >= close_ts:
                 return AddTrackResult(status="closed", limit=None)
+            accepting_raw = setting_value(
+                s, SettingKey.TRACKS_ACCEPTING_ENABLED, "1"
+            )
+            accepting = (
+                str(accepting_raw).strip().lower()
+                not in {"0", "false", "no", "off"}
+                if accepting_raw is not None and str(accepting_raw).strip()
+                else True
+            )
+            if not accepting:
+                return AddTrackResult(status="paused", limit=None)
 
             max_tracks = parse_int(
                 setting_value(s, SettingKey.MAX_TRACKS_PER_USER, "3"), 3

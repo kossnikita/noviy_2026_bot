@@ -148,6 +148,72 @@ async def test_tracks_close_worker_sends_and_cancels_stale_jobs(file_db):
     assert stale.status == "cancelled"
 
 
+def test_manual_track_pause_does_not_break_timer(file_db):
+    services = build_services(file_db)
+    services.chats.upsert_chat(10, "group", "G1")
+    now_ts = int(time.time())
+    close_ts = now_ts + 10 * 60
+    services.settings.set_tracks_close(close_ts)
+    services.settings.maybe_schedule_tracks_close_announcement(close_ts - 60)
+
+    assert services.settings.set_tracks_accepting_enabled(False) is False
+    snapshot = services.settings.get_track_settings(now_ts=now_ts)
+    assert snapshot.tracks_accepting_enabled is False
+    assert snapshot.tracks_accepting is False
+    assert snapshot.tracks_closed is False
+    assert snapshot.tracks_close_at_ts == close_ts
+    close_value, announced = services.settings.get_tracks_close_state()
+    assert close_value == close_ts
+    assert announced == close_ts
+    with file_db.session() as s:
+        pending = int(
+            s.scalar(
+                select(func.count())
+                .select_from(DeliveryJob)
+                .where(
+                    DeliveryJob.kind == "tracks_close_announce",
+                    DeliveryJob.status == "pending",
+                )
+            )
+            or 0
+        )
+        assert pending == 1
+
+    paused = services.tracks.add_track_for_user(
+        user_id=2,
+        spotify_id="sp-paused",
+        name="Paused",
+        artist="Artist",
+        url=None,
+    )
+    assert paused.status == "paused"
+    assert services.settings.set_tracks_accepting_enabled(True) is True
+    snapshot = services.settings.get_track_settings(now_ts=now_ts)
+    assert snapshot.tracks_accepting is True
+    assert snapshot.tracks_close_at_ts == close_ts
+    close_value, announced = services.settings.get_tracks_close_state()
+    assert close_value == close_ts
+    assert announced == close_ts
+
+    # An expired timer keeps tracks closed even if the manual switch is on.
+    services.settings.apply_track_settings(
+        TrackSettingsPatch(tracks_close_at_ts=1)
+    )
+    services.settings.set_tracks_accepting_enabled(True)
+    closed = services.settings.get_track_settings()
+    assert closed.tracks_closed is True
+    assert closed.tracks_accepting_enabled is True
+    assert closed.tracks_accepting is False
+    blocked = services.tracks.add_track_for_user(
+        user_id=2,
+        spotify_id="sp-closed",
+        name="Closed",
+        artist="Artist",
+        url=None,
+    )
+    assert blocked.status == "closed"
+
+
 def test_track_settings_snapshot_and_patch_validation(file_db):
     services = build_services(file_db)
     settings = services.settings
@@ -161,6 +227,8 @@ def test_track_settings_snapshot_and_patch_validation(file_db):
     assert initial.max_track_duration_ms > 0
     assert initial.tracks_close_at_ts is None
     assert initial.tracks_closed is False
+    assert initial.tracks_accepting_enabled is True
+    assert initial.tracks_accepting is True
 
     updated = settings.apply_track_settings(
         TrackSettingsPatch(

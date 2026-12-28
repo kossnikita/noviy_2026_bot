@@ -28,6 +28,13 @@ def closed_text(close_ts: int | None = None) -> str:
     return "🔒 <b>Список треков закрыт для изменений.</b>"
 
 
+def paused_text() -> str:
+    return (
+        "⏸ <b>Приём новых треков приостановлен.</b>\n"
+        "Попробуйте добавить трек позже."
+    )
+
+
 def format_duration(ms: int) -> str:
     total_seconds = max(0, int(ms or 0)) // 1000
     minutes = total_seconds // 60

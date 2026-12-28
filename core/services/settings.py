@@ -39,6 +39,11 @@ class TrackSettings:
     max_track_duration_ms: int
     tracks_close_at_ts: Optional[int]
     tracks_closed: bool
+    tracks_accepting_enabled: bool = True
+
+    @property
+    def tracks_accepting(self) -> bool:
+        return bool(self.tracks_accepting_enabled and not self.tracks_closed)
 
 
 @dataclass(frozen=True)
@@ -97,6 +102,22 @@ class SettingsService:
 
         self.db.run_tx(_impl, keys=(f"setting:{key}",), retries=3)
 
+    def is_new_users_allowed(self) -> bool:
+        raw = self.get(SettingKey.ALLOW_NEW_USERS, "1")
+        return self._parse_bool(raw, default=True)
+
+    def set_new_users_allowed(self, enabled: bool) -> bool:
+        value = "1" if bool(enabled) else "0"
+
+        def _impl(s: Session) -> None:
+            upsert_setting(s, SettingKey.ALLOW_NEW_USERS, value)
+
+        self.db.run_tx(
+            _impl, keys=("setting:allow_new_users",), retries=4
+        )
+        logger.info("Set allow_new_users to %s", value)
+        return bool(enabled)
+
     def toggle_new_users(self) -> str:
         def _impl(s: Session) -> str:
             cur = setting_value(s, SettingKey.ALLOW_NEW_USERS, "1") or "1"
@@ -110,9 +131,27 @@ class SettingsService:
         logger.info("Toggled allow_new_users to %s", new)
         return new
 
+    @staticmethod
+    def _parse_bool(raw: Optional[str], *, default: bool = True) -> bool:
+        if raw is None or not str(raw).strip():
+            return default
+        return str(raw).strip().lower() not in {"0", "false", "no", "off"}
+
     def is_guest_features_enabled(self) -> bool:
         raw = self.get(SettingKey.GUEST_FEATURES_ENABLED, "1")
-        return str(raw or "1").strip() != "0"
+        return self._parse_bool(raw, default=True)
+
+    def set_guest_features_enabled(self, enabled: bool) -> bool:
+        value = "1" if bool(enabled) else "0"
+
+        def _impl(s: Session) -> None:
+            upsert_setting(s, SettingKey.GUEST_FEATURES_ENABLED, value)
+
+        self.db.run_tx(
+            _impl, keys=("setting:guest_features_enabled",), retries=4
+        )
+        logger.info("Set guest_features_enabled to %s", value)
+        return bool(enabled)
 
     def toggle_guest_features(self) -> str:
         def _impl(s: Session) -> str:
@@ -128,6 +167,27 @@ class SettingsService:
         )
         logger.info("Toggled guest_features_enabled to %s", new)
         return new
+
+    def get_tracks_accepting_enabled(self) -> bool:
+        raw = self.get(SettingKey.TRACKS_ACCEPTING_ENABLED, "1")
+        return self._parse_bool(raw, default=True)
+
+    def is_tracks_paused(self) -> bool:
+        return not self.get_tracks_accepting_enabled()
+
+    def set_tracks_accepting_enabled(self, enabled: bool) -> bool:
+        value = "1" if bool(enabled) else "0"
+
+        def _impl(s: Session) -> None:
+            upsert_setting(s, SettingKey.TRACKS_ACCEPTING_ENABLED, value)
+
+        self.db.run_tx(
+            _impl,
+            keys=(LockKey.TRACKS, "setting:tracks_accepting"),
+            retries=4,
+        )
+        logger.info("Tracks accepting enabled set to %s", value)
+        return bool(enabled)
 
     def get_max_tracks_per_user(self, fallback: int = 3) -> int:
         raw = (
@@ -242,6 +302,11 @@ class SettingsService:
             if close_ts is None or close_ts <= 0:
                 close_ts = None
 
+            raw_accepting = setting_value(
+                s, SettingKey.TRACKS_ACCEPTING_ENABLED, "1"
+            )
+            accepting_enabled = self._parse_bool(raw_accepting, default=True)
+
         now_value = int(now_ts if now_ts is not None else time.time())
         closed = close_ts is not None and now_value >= close_ts
         return TrackSettings(
@@ -249,6 +314,7 @@ class SettingsService:
             max_track_duration_ms=int(max_duration),
             tracks_close_at_ts=close_ts,
             tracks_closed=bool(closed),
+            tracks_accepting_enabled=bool(accepting_enabled),
         )
 
     @staticmethod
