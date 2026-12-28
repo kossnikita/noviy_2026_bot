@@ -152,7 +152,6 @@ def test_maybe_schedule_only_at_matching_minute(db):
     assert (
         maybe_schedule_due_reminders(
             services=services,
-            admin_id=999,
             now_utc=wrong_time,
             tz_name=TZ_NAME,
             target_time=TARGET_TIME,
@@ -165,7 +164,6 @@ def test_maybe_schedule_only_at_matching_minute(db):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -183,7 +181,6 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -192,7 +189,6 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
 
     repeated = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -205,7 +201,6 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
     )
     replayed = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -220,7 +215,6 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
 
     next_day = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC_NEXT_DAY,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -238,7 +232,6 @@ def test_maybe_schedule_multiple_parts_per_group(db):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -261,7 +254,6 @@ def test_maybe_schedule_no_debtors_records_date(db):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -278,7 +270,6 @@ def test_maybe_schedule_no_groups_records_date(db):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,
@@ -302,8 +293,7 @@ def test_maybe_schedule_enqueue_error_allows_retry(db, monkeypatch):
         with pytest.raises(RuntimeError):
             maybe_schedule_due_reminders(
                 services=services,
-                admin_id=999,
-                now_utc=NOW_UTC,
+                    now_utc=NOW_UTC,
                 tz_name=TZ_NAME,
                 target_time=TARGET_TIME,
             )
@@ -313,7 +303,6 @@ def test_maybe_schedule_enqueue_error_allows_retry(db, monkeypatch):
 
     created = maybe_schedule_due_reminders(
         services=services,
-        admin_id=999,
         now_utc=NOW_UTC,
         tz_name=TZ_NAME,
         target_time=TARGET_TIME,

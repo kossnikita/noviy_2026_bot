@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -33,8 +34,16 @@ class Plugin:
 
     def __init__(self, ctx: Optional[BotContext] = None) -> None:
         self._ctx = resolve_context(ctx)
-        self._admin_id = int(self._ctx.admin_id)
         self._player = self._ctx.player
+
+    async def _is_admin(self, user_id: int) -> bool:
+        try:
+            return await asyncio.to_thread(
+                self._ctx.services.users.is_admin, int(user_id)
+            )
+        except Exception:
+            _LOG.exception("Failed to check admin flag user_id=%s", user_id)
+            return False
 
     def user_menu_button(self):
         return None
@@ -154,7 +163,9 @@ class Plugin:
     def register_admin(self, router: Router) -> None:
         @router.message(Command("player"), F.chat.type == ChatType.PRIVATE)
         async def cmd_player(message: Message, bot: Bot) -> None:
-            if not message.from_user or message.from_user.id != self._admin_id:
+            if not message.from_user or not await self._is_admin(
+                int(message.from_user.id)
+            ):
                 return
             state = await self._load_state()
             await send_card(
@@ -166,7 +177,9 @@ class Plugin:
 
         @router.callback_query(F.data == _PLAYER_ADMIN_CB)
         async def admin_panel(cb: CallbackQuery, bot: Bot) -> None:
-            if not cb.from_user or cb.from_user.id != self._admin_id:
+            if not cb.from_user or not await self._is_admin(
+                int(cb.from_user.id)
+            ):
                 await safe_answer(
                     cb, "Недостаточно прав", show_alert=True
                 )
@@ -181,7 +194,9 @@ class Plugin:
 
         @router.callback_query(F.data.startswith(_PLAYER_CMD_CB_PREFIX))
         async def handle_cmd(cb: CallbackQuery, bot: Bot) -> None:
-            if not cb.from_user or cb.from_user.id != self._admin_id:
+            if not cb.from_user or not await self._is_admin(
+                int(cb.from_user.id)
+            ):
                 await safe_answer(
                     cb, "Недостаточно прав", show_alert=True
                 )

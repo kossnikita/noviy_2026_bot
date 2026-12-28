@@ -47,7 +47,17 @@ async def test_toggle_new_users_admin_only(db, bot_and_session, admin_id):
     settings = services.settings
     blacklist = services.blacklist
 
-    router = setup_admin_router(users, chats, admin_id, blacklist, settings)
+    if not users.exists(admin_id):
+        users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
+
+    router = setup_admin_router(users, chats, blacklist, settings)
     dp = Dispatcher()
     dp.include_router(router)
 
@@ -102,8 +112,17 @@ async def test_blacklist_add_marks_users_atomically(
         is_admin=False,
         is_blacklisted=False,
     )
+    if not users.exists(admin_id):
+        users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
 
-    router = setup_admin_router(users, chats, admin_id, blacklist, settings)
+    router = setup_admin_router(users, chats, blacklist, settings)
     dp = Dispatcher()
     dp.include_router(router)
 
@@ -122,5 +141,74 @@ async def test_blacklist_add_marks_users_atomically(
         isinstance(r.method, SendMessage)
         and r.method.chat_id == 502
         and "Обновлено записей пользователей: 1" in (r.method.text or "")
+        for r in session.requests
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_access_uses_is_admin_and_replies_to_actor(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+
+    services = build_services(db)
+    users = services.users
+    chats = services.chats
+    settings = services.settings
+    blacklist = services.blacklist
+
+    users.create_user(
+        user_id=admin_id,
+        username="owner",
+        first_name="Owner",
+        last_name=None,
+        is_admin=False,
+        is_blacklisted=False,
+    )
+    router = setup_admin_router(users, chats, blacklist, settings)
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    before = settings.get("allow_new_users", "1")
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=20,
+            chat_id=700,
+            user_id=admin_id,
+            text="/toggle_new_users",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    assert settings.get("allow_new_users", "1") == before
+    assert not any(
+        isinstance(r.method, SendMessage) and r.method.chat_id == 700
+        for r in session.requests
+    )
+
+    users.create_user(
+        user_id=777,
+        username="helper",
+        first_name="Helper",
+        last_name=None,
+        is_admin=True,
+        is_blacklisted=False,
+    )
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=21,
+            chat_id=701,
+            user_id=777,
+            text="/toggle_new_users",
+            username="helper",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    assert settings.get("allow_new_users", "1") != before
+    assert any(
+        isinstance(r.method, SendMessage)
+        and r.method.chat_id == 701
+        and "Автодобавление" in (r.method.text or "")
         for r in session.requests
     )

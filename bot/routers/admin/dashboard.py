@@ -16,6 +16,7 @@ from bot.routers.admin.keyboards import (
 from bot.ui import Card, btn, kb, local_time_html, send_card
 from core.constants import DEFAULT_MAX_TRACK_DURATION_MS
 from core.services import (
+    AdminService,
     BlacklistService,
     ChatService,
     SettingsService,
@@ -29,7 +30,7 @@ class AdminDeps:
     chats: ChatService
     settings: Optional[SettingsService]
     blacklist: Optional[BlacklistService]
-    admin_id: int
+    admin: AdminService
     timezone_name: str = "UTC"
     fallback_max_tracks: int = 0
 
@@ -67,48 +68,24 @@ async def edit_or_send_card(
 
 
 async def load_dashboard_state(deps: AdminDeps) -> dict[str, Any]:
-    user_count = await asyncio.to_thread(deps.users.count)
-    group_count = await asyncio.to_thread(deps.chats.count)
-    allow_new = "1"
-    guest_features_enabled = "1"
-    max_tracks = int(deps.fallback_max_tracks)
-    max_duration_ms = int(DEFAULT_MAX_TRACK_DURATION_MS)
-    close_ts: Optional[int] = None
-    if deps.settings is not None:
-        raw_allow = await asyncio.to_thread(
-            deps.settings.get, "allow_new_users", "1"
-        )
-        allow_new = "1" if str(raw_allow or "1") == "1" else "0"
-        guest_features_enabled = (
-            "1"
-            if await asyncio.to_thread(
-                deps.settings.is_guest_features_enabled
-            )
-            else "0"
-        )
-        max_tracks = await asyncio.to_thread(
-            deps.settings.get_max_tracks_per_user,
-            deps.fallback_max_tracks,
-        )
-        max_duration_ms = await asyncio.to_thread(
-            deps.settings.get_max_track_duration_ms,
-            DEFAULT_MAX_TRACK_DURATION_MS,
-        )
-        close_ts, _announced = await asyncio.to_thread(
-            deps.settings.get_tracks_close_state
-        )
-    now_ts = int(time.time())
-    closed = close_ts is not None and now_ts >= int(close_ts)
+    overview = await asyncio.to_thread(
+        deps.admin.overview,
+        fallback_max_tracks=deps.fallback_max_tracks,
+        now_ts=int(time.time()),
+    )
+    track_settings = overview.track_settings
     return {
-        "user_count": user_count,
-        "group_count": group_count,
-        "allow_new": allow_new,
-        "guest_features_enabled": guest_features_enabled,
-        "max_tracks": max_tracks,
-        "max_duration_ms": max_duration_ms,
-        "close_ts": close_ts,
-        "closed": closed,
-        "settings_available": deps.settings is not None,
+        "user_count": overview.user_count,
+        "group_count": overview.group_count,
+        "allow_new": "1" if overview.allow_new_users else "0",
+        "guest_features_enabled": (
+            "1" if overview.guest_features_enabled else "0"
+        ),
+        "max_tracks": track_settings.max_tracks_per_user,
+        "max_duration_ms": track_settings.max_track_duration_ms,
+        "close_ts": track_settings.tracks_close_at_ts,
+        "closed": track_settings.tracks_closed,
+        "settings_available": overview.settings_available,
     }
 
 

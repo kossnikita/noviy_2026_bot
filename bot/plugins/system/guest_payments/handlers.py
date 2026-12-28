@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import logging
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from aiogram import Bot, F, Router
@@ -12,28 +12,13 @@ from aiogram.enums import ChatType
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
-from moneyed import Money
 
 from bot.context import BotContext
-from bot.plugins.system.guest_payments import statement as statement_mod
 from bot.plugins.system.guest_payments import ui
 from bot.plugins.system.guest_payments.cleanup import (
     FlowTimers,
     delete_tracked_message,
     track_and_delete_message,
-)
-from bot.plugins.system.guest_payments.fee import (
-    FeeConfig,
-    format_minor_units,
-)
-from bot.plugins.system.guest_payments.matching import match_candidate
-from bot.plugins.system.guest_payments.statement import (
-    MAX_PDF_BYTES,
-    ParsedStatement,
-    StatementEntry,
-    has_pdf_magic,
-    parse_statement_pdf,
-    validate_pdf_metadata,
 )
 from bot.plugins.system.guest_payments.states import GuestPaymentsStates
 from bot.routers.admin.dashboard import (
@@ -43,72 +28,20 @@ from bot.routers.admin.dashboard import (
     load_dashboard_state,
 )
 from bot.ui import Card, btn, esc, safe_answer, send_card
+from core.services.guest_payments import (
+    Candidate,
+    FeeConfig,
+    MAX_PDF_BYTES,
+    PendingRow,
+    RowOutcome,
+    StatementSession,
+    format_minor_units,
+    has_pdf_magic,
+    parse_statement_pdf,
+    validate_pdf_metadata,
+)
 
 _LOG = logging.getLogger("guest_payments")
-
-_ORIGINAL_PARSE_PDF = parse_statement_pdf
-
-
-def _parse_statement_pdf_bytes(data: bytes) -> ParsedStatement:
-    if parse_statement_pdf is not _ORIGINAL_PARSE_PDF:
-        return parse_statement_pdf(data)
-    return statement_mod.parse_statement_pdf(data)
-
-
-@dataclass(frozen=True)
-class Candidate:
-    user_id: int
-    username: Optional[str]
-    first_name: Optional[str]
-    last_name: Optional[str]
-    is_blacklisted: bool = False
-
-    @classmethod
-    def from_user(cls, user: Any) -> "Candidate":
-        return cls(
-            user_id=int(getattr(user, "id")),
-            username=getattr(user, "username", None),
-            first_name=getattr(user, "first_name", None),
-            last_name=getattr(user, "last_name", None),
-            is_blacklisted=bool(
-                getattr(user, "is_blacklisted", False)
-            ),
-        )
-
-
-@dataclass
-class PendingRow:
-    row_index: int
-    entry: StatementEntry
-    candidate: Candidate
-    guests_covered: int
-    amount_minor: int
-
-
-@dataclass
-class RowOutcome:
-    row_index: int
-    status: str
-    reason: Optional[str] = None
-    candidate: Optional[Candidate] = None
-    second_candidate: Optional[Candidate] = None
-    amount: Optional[Money] = None
-    guests_covered: int = 1
-    payment_id: Optional[int] = None
-    second_anonymous: bool = False
-    details: str = ""
-
-
-@dataclass
-class StatementSession:
-    token: str = ""
-    rows: list[PendingRow] = field(default_factory=list)
-    outcomes: list[RowOutcome] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
-    next_index: int = 0
-    current_row_index: Optional[int] = None
-    current_row: Optional[PendingRow] = None
-    current_payment_id: Optional[int] = None
 
 
 @dataclass
@@ -171,8 +104,8 @@ class GuestPaymentsController:
         self._ctx = ctx
         self._services = ctx.services
         self._payments = ctx.services.guest_payments
+        self._workflow = ctx.services.guest_payments_workflow
         self._users = ctx.services.users
-        self._admin_id = int(ctx.admin_id)
         self._fee = fee
         self._sessions: dict[int, AdminSession] = {}
         self._timers = FlowTimers()
@@ -304,16 +237,15 @@ class GuestPaymentsController:
         return secrets.token_hex(4)
 
     async def _is_admin(self, user_id: int) -> bool:
-        if int(user_id) == self._admin_id:
-            return True
         try:
-            user = await asyncio.to_thread(self._users.get, int(user_id))
+            return await asyncio.to_thread(
+                self._users.is_admin, int(user_id)
+            )
         except Exception:
             self._log.exception(
                 "Failed to check admin flag user_id=%s", user_id
             )
             return False
-        return bool(user is not None and getattr(user, "is_admin", False))
 
     def _ensure_session(
         self, admin_id: int, chat_id: Optional[int] = None
@@ -593,126 +525,11 @@ class GuestPaymentsController:
     # ------------------------------------------------------------------
     # Data helpers
     # ------------------------------------------------------------------
-    async def _load_all_users(self) -> list[Any]:
-        users: list[Any] = []
-        offset = 0
-        page_size = 1000
-        while True:
-            chunk = await asyncio.to_thread(
-                self._users.list_users, page_size, offset
-            )
-            users.extend(chunk)
-            if len(chunk) < page_size:
-                break
-            offset += len(chunk)
-        return users
-
     async def _load_user(self, user_id: int) -> Optional[Any]:
         try:
             return await asyncio.to_thread(self._users.get, int(user_id))
         except Exception:
             return None
-
-    def _classify_statement(
-        self,
-        parsed: ParsedStatement,
-        fee: FeeConfig,
-        users: list[Any],
-        admin_id: int,
-    ) -> StatementSession:
-        def _outcome(
-            entry: StatementEntry,
-            status: str,
-            *,
-            reason: Optional[str] = None,
-            candidate: Optional[Candidate] = None,
-            guests_covered: int = 1,
-        ) -> RowOutcome:
-            return RowOutcome(
-                row_index=entry.row_index,
-                status=status,
-                reason=reason,
-                candidate=candidate,
-                amount=entry.amount,
-                guests_covered=guests_covered,
-                details=entry.details_raw,
-            )
-
-        stmt = StatementSession(errors=list(parsed.errors))
-        for entry in parsed.rows:
-            if entry.blocked:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry,
-                        "blocked",
-                        reason=entry.blocked_reason
-                        or "сумма заблокирована / ожидает подтверждения",
-                    )
-                )
-                continue
-            if entry.amount.currency.code != fee.currency_code:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry, "wrong_currency", reason="валюта не подходит"
-                    )
-                )
-                continue
-            guests_covered = fee.match_guests_covered(entry.amount.amount)
-            if guests_covered is None:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry, "wrong_amount", reason="сумма не подходит"
-                    )
-                )
-                continue
-            amount_minor = fee.to_minor(entry.amount.amount)
-            if amount_minor is None:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry, "wrong_amount", reason="сумма не подходит"
-                    )
-                )
-                continue
-            hint = entry.details_clean
-            if not hint:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry, "name_not_found", reason="имя не найдено"
-                    )
-                )
-                continue
-            user = match_candidate(
-                hint, users, admin_id=admin_id
-            )
-            if user is None:
-                stmt.outcomes.append(
-                    _outcome(
-                        entry, "name_not_found", reason="имя не найдено"
-                    )
-                )
-                continue
-            candidate = Candidate.from_user(user)
-            if self._payments.has_paid(candidate.user_id):
-                stmt.outcomes.append(
-                    _outcome(
-                        entry,
-                        "already_paid",
-                        reason="уже оплатил",
-                        candidate=candidate,
-                        guests_covered=guests_covered,
-                    )
-                )
-                continue
-            stmt.rows.append(
-                PendingRow(
-                    row_index=entry.row_index,
-                    entry=entry,
-                    candidate=candidate,
-                    guests_covered=guests_covered,
-                    amount_minor=amount_minor,
-                )
-            )
-        return stmt
 
     # ------------------------------------------------------------------
     # Report
@@ -826,9 +643,7 @@ class GuestPaymentsController:
         fee = self._fee
         assert fee is not None
         summary = await asyncio.to_thread(self._payments.summary)
-        unpaid = await asyncio.to_thread(
-            self._payments.count_unpaid_users, int(admin_id)
-        )
+        unpaid = await asyncio.to_thread(self._payments.count_unpaid_users)
         text = ui.menu_text(
             fee,
             unique_payers=summary.unique_payers,
@@ -836,9 +651,8 @@ class GuestPaymentsController:
             anonymous_halves=summary.anonymous_halves,
             unpaid_count=unpaid,
         )
-        keyboard = ui.menu_keyboard(
-            can_back_admin=(int(admin_id) == self._admin_id)
-        )
+        can_back = await self._is_admin(int(admin_id))
+        keyboard = ui.menu_keyboard(can_back_admin=can_back)
         return text, keyboard
 
     async def _render_menu(
@@ -947,35 +761,25 @@ class GuestPaymentsController:
         )
         pages = ui.page_count(total)
         page = ui.clamp_page(page, total)
-        payments = await asyncio.to_thread(
-            self._payments.list_active_payments,
+        page_data = await asyncio.to_thread(
+            self._workflow.list_paid_page,
             limit=ui.PAGE_SIZE,
             offset=page * ui.PAGE_SIZE,
         )
-        user_cache: dict[int, Any] = {}
-
-        async def _label(uid: Optional[int]) -> str:
-            if uid is None:
-                return "—"
-            value = int(uid)
-            if value not in user_cache:
-                user_cache[value] = await self._load_user(value)
-            user = user_cache[value]
-            if user is None:
-                return f"id {value}"
-            label = ui.format_user_label(user)
-            if len(label) > 160:
-                label = label[:159].rstrip() + "…"
-            return label
 
         rows_lines: list[str] = []
         row_buttons: list[list[Any]] = []
         start = page * ui.PAGE_SIZE
-        for offset, payment in enumerate(payments, start=1):
+        for offset, item in enumerate(page_data.items, start=1):
+            payment = item.payment
             number = start + offset
-            first_label = await _label(
-                payment.user_id
+            first_label = (
+                ui.format_user_label(item.first_user)
+                if item.first_user is not None
+                else f"id {int(payment.user_id)}"
             )
+            if len(first_label) > 160:
+                first_label = first_label[:159].rstrip() + "…"
             amount_text = format_minor_units(
                 payment.amount_minor, payment.currency
             )
@@ -988,7 +792,13 @@ class GuestPaymentsController:
             )
             if int(payment.guests_covered) == 2:
                 if payment.second_user_id is not None:
-                    second_label = await _label(payment.second_user_id)
+                    second_label = (
+                        ui.format_user_label(item.second_user)
+                        if item.second_user is not None
+                        else f"id {int(payment.second_user_id)}"
+                    )
+                    if len(second_label) > 160:
+                        second_label = second_label[:159].rstrip() + "…"
                     line += f" · второй: <b>{esc(second_label)}</b>"
                 else:
                     line += (
@@ -1055,13 +865,12 @@ class GuestPaymentsController:
         cleanup_other: bool = False,
     ) -> Card:
         total = await asyncio.to_thread(
-            self._payments.count_unpaid_users, int(admin_id)
+            self._payments.count_unpaid_users
         )
         pages = ui.page_count(total)
         page = ui.clamp_page(page, total)
         users = await asyncio.to_thread(
             self._payments.list_unpaid_users,
-            int(admin_id),
             limit=ui.PAGE_SIZE,
             offset=page * ui.PAGE_SIZE,
         )
@@ -1311,7 +1120,12 @@ class GuestPaymentsController:
         session.card = None
 
         try:
-            parsed = await asyncio.to_thread(_parse_statement_pdf_bytes, data)
+            statement = await asyncio.to_thread(
+                self._workflow.prepare_statement_pdf,
+                data,
+                self._fee,
+                parser=parse_statement_pdf,
+            )
         except Exception:
             self._log.exception(
                 "Failed to parse statement PDF admin_id=%s", admin_id
@@ -1326,14 +1140,6 @@ class GuestPaymentsController:
             )
             return
 
-        users = await self._load_all_users()
-        statement = await asyncio.to_thread(
-            self._classify_statement,
-            parsed,
-            self._fee,
-            users,
-            self._admin_id,
-        )
         session.token = self._new_token()
         statement.token = session.token
         session.statement = statement
@@ -1498,14 +1304,10 @@ class GuestPaymentsController:
             )
             return
         query_text = (message.text or "").strip()
-        users = await self._load_all_users()
-        user = await asyncio.to_thread(
-            match_candidate,
-            query_text,
-            users,
-            admin_id=self._admin_id,
+        lookup = await asyncio.to_thread(
+            self._workflow.find_candidate, query_text
         )
-        if user is None:
+        if lookup.status == "not_found" or lookup.candidate is None:
             await self._edit_prompt(
                 bot,
                 admin_id,
@@ -1520,10 +1322,8 @@ class GuestPaymentsController:
                 bot, admin_id, session, input_step, state
             )
             return
-        candidate = Candidate.from_user(user)
-        if await asyncio.to_thread(
-            self._payments.has_paid, candidate.user_id
-        ):
+        candidate = lookup.candidate
+        if lookup.status == "already_paid":
             await self._edit_prompt(
                 bot,
                 admin_id,
@@ -1620,16 +1420,14 @@ class GuestPaymentsController:
             )
             return
         query_text = (message.text or "").strip()
-        users = await self._load_all_users()
-        user = await asyncio.to_thread(
-            match_candidate,
+        lookup = await asyncio.to_thread(
+            self._workflow.find_second_candidate,
             query_text,
-            users,
-            admin_id=self._admin_id,
+            row.candidate.user_id,
         )
         amount_text = ui.format_money(row.entry.amount)
         first_label = ui.format_user_label(row.candidate)
-        if user is None:
+        if lookup.status == "not_found" or lookup.candidate is None:
             await self._edit_prompt(
                 bot,
                 admin_id,
@@ -1649,8 +1447,8 @@ class GuestPaymentsController:
                 bot, admin_id, session, input_step, state
             )
             return
-        candidate = Candidate.from_user(user)
-        if candidate.user_id == row.candidate.user_id:
+        candidate = lookup.candidate
+        if lookup.status == "same_as_first":
             await self._edit_prompt(
                 bot,
                 admin_id,
@@ -1673,9 +1471,7 @@ class GuestPaymentsController:
                 bot, admin_id, session, input_step, state
             )
             return
-        if await asyncio.to_thread(
-            self._payments.has_paid, candidate.user_id
-        ):
+        if lookup.status == "already_paid":
             await self._edit_prompt(
                 bot,
                 admin_id,
@@ -2535,14 +2331,10 @@ class GuestPaymentsController:
         if choice == "y":
             try:
                 result = await asyncio.to_thread(
-                    self._payments.record_payment,
-                    user_id=row.candidate.user_id,
-                    amount_minor=row.amount_minor,
-                    currency=self._fee.currency_code,
-                    guests_covered=row.guests_covered,
-                    source="pdf",
-                    payer_details=row.entry.details_raw,
-                    created_by=admin_id,
+                    self._workflow.confirm_statement_row,
+                    row,
+                    self._fee,
+                    actor_id=admin_id,
                 )
             except Exception:
                 self._log.exception(
@@ -2626,14 +2418,11 @@ class GuestPaymentsController:
         if choice == "y" and candidate is not None:
             try:
                 result = await asyncio.to_thread(
-                    self._payments.record_payment,
-                    user_id=candidate.user_id,
-                    amount_minor=self._fee.amount_minor,
-                    currency=self._fee.currency_code,
-                    guests_covered=1,
-                    source="manual",
-                    payer_details=pending.query_text,
-                    created_by=admin_id,
+                    self._workflow.confirm_manual_payment,
+                    pending.query_text,
+                    candidate,
+                    self._fee,
+                    actor_id=admin_id,
                 )
                 result_text = (
                     "Сохранено"
@@ -2783,7 +2572,7 @@ class GuestPaymentsController:
         if cb.message is None or cb.from_user is None:
             return
         admin_id = int(cb.from_user.id)
-        if admin_id != self._admin_id:
+        if not await self._is_admin(admin_id):
             await safe_answer(cb, ui.NOT_ADMIN_TEXT, show_alert=True)
             return
         card = Card.from_message(bot, cb.message)
@@ -2811,7 +2600,7 @@ class GuestPaymentsController:
             chats=self._services.chats,
             settings=self._services.settings,
             blacklist=self._services.blacklist,
-            admin_id=self._admin_id,
+            admin=self._services.admin,
             timezone_name=tz_name or "UTC",
             fallback_max_tracks=0,
         )

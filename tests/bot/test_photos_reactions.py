@@ -109,7 +109,7 @@ def _video_note_message(
 def _ctx(db, admin_id: int):
     services = build_services(db)
     cfg = Config(bot_token="42:TEST", admin_id=admin_id)
-    return BotContext(services=services, admin_id=admin_id, config=cfg)
+    return BotContext(services=services, config=cfg)
 
 
 def _bot_with_file_paths(*file_paths: str) -> AsyncMock:

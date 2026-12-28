@@ -8,7 +8,7 @@ __pycache__/
 .vscode/
 data
 gold_statement.pdf
-bot/plugins/system/guest_payments/names.csv
+core/services/guest_payments/names.csv
 logs
 
 # AI agents cache

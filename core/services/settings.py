@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Optional
+from dataclasses import dataclass
+from typing import Any, Optional
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -22,6 +23,30 @@ from core.services.common import parse_int, setting_value, upsert_setting, utcno
 from core.sqlutil import insert_on_conflict_do_nothing
 
 logger = logging.getLogger("core.services.settings")
+
+
+class _UnsetType:
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET = _UnsetType()
+
+
+@dataclass(frozen=True)
+class TrackSettings:
+    max_tracks_per_user: int
+    max_track_duration_ms: int
+    tracks_close_at_ts: Optional[int]
+    tracks_closed: bool
+
+
+@dataclass(frozen=True)
+class TrackSettingsPatch:
+    max_tracks_per_user: Any = UNSET
+    max_track_duration_ms: Any = UNSET
+    tracks_close_at_ts: Any = UNSET
+
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -197,6 +222,133 @@ class SettingsService:
         now_value = int(now_ts if now_ts is not None else time.time())
         return (now_value >= close_ts, close_ts)
 
+    def get_track_settings(
+        self,
+        *,
+        fallback_max_tracks: int = 0,
+        now_ts: Optional[int] = None,
+    ) -> TrackSettings:
+        fallback_tracks = int(fallback_max_tracks)
+        if fallback_tracks < 0:
+            fallback_tracks = 0
+        fallback_duration = int(DEFAULT_MAX_TRACK_DURATION_MS)
+        with self.db.session() as s:
+            raw_tracks = setting_value(
+                s, SettingKey.MAX_TRACKS_PER_USER, str(fallback_tracks)
+            )
+            max_tracks = parse_int(raw_tracks, fallback_tracks)
+            if max_tracks is None or max_tracks < 0:
+                max_tracks = fallback_tracks
+
+            raw_duration = setting_value(
+                s, SettingKey.MAX_TRACK_DURATION_MS, str(fallback_duration)
+            )
+            max_duration = parse_int(raw_duration, fallback_duration)
+            if max_duration is None or max_duration <= 0:
+                max_duration = fallback_duration
+
+            close_ts = parse_int(
+                setting_value(s, SettingKey.TRACKS_CLOSE_AT_TS, ""), None
+            )
+            if close_ts is None or close_ts <= 0:
+                close_ts = None
+
+        now_value = int(now_ts if now_ts is not None else time.time())
+        closed = close_ts is not None and now_value >= close_ts
+        return TrackSettings(
+            max_tracks_per_user=int(max_tracks),
+            max_track_duration_ms=int(max_duration),
+            tracks_close_at_ts=close_ts,
+            tracks_closed=bool(closed),
+        )
+
+    @staticmethod
+    def _write_tracks_close_in_tx(s: Session, close_ts: Optional[int]) -> None:
+        upsert_setting(
+            s,
+            SettingKey.TRACKS_CLOSE_AT_TS,
+            str(close_ts) if close_ts is not None else "0",
+        )
+        upsert_setting(s, SettingKey.TRACKS_CLOSE_ANNOUNCED_FOR_TS, "0")
+        s.execute(
+            update(DeliveryJob)
+            .where(
+                DeliveryJob.kind == OutboxJobKind.TRACKS_CLOSE_ANNOUNCE,
+                DeliveryJob.status.in_(
+                    [
+                        OutboxJobStatus.PENDING,
+                        OutboxJobStatus.PROCESSING,
+                    ]
+                ),
+            )
+            .values(
+                status=OutboxJobStatus.CANCELLED.value,
+                lease_until=None,
+                updated_at=utcnow(),
+            )
+        )
+
+    def apply_track_settings(
+        self,
+        patch: TrackSettingsPatch,
+        *,
+        fallback_max_tracks: int = 0,
+        now_ts: Optional[int] = None,
+    ) -> TrackSettings:
+        max_tracks: Optional[int] = None
+        if patch.max_tracks_per_user is not UNSET:
+            max_tracks = int(patch.max_tracks_per_user)
+            if max_tracks < 0:
+                raise ServiceError(422, "value must be >= 0")
+        duration_ms: Optional[int] = None
+        if patch.max_track_duration_ms is not UNSET:
+            duration_ms = int(patch.max_track_duration_ms)
+            if duration_ms <= 0:
+                raise ServiceError(422, "value must be > 0")
+        close_value: Any = UNSET
+        normalized_close: Optional[int] = None
+        if patch.tracks_close_at_ts is not UNSET:
+            if patch.tracks_close_at_ts is None:
+                close_value = None
+            else:
+                parsed_close = int(patch.tracks_close_at_ts)
+                if parsed_close <= 0:
+                    raise ServiceError(422, "value must be > 0")
+                normalized_close = parsed_close
+                close_value = parsed_close
+
+        def _impl(s: Session) -> None:
+            if max_tracks is not None:
+                upsert_setting(
+                    s, SettingKey.MAX_TRACKS_PER_USER, str(max_tracks)
+                )
+            if duration_ms is not None:
+                upsert_setting(
+                    s, SettingKey.MAX_TRACK_DURATION_MS, str(duration_ms)
+                )
+            if close_value is not UNSET:
+                self._write_tracks_close_in_tx(s, normalized_close)
+
+        if (
+            max_tracks is not None
+            or duration_ms is not None
+            or close_value is not UNSET
+        ):
+            self.db.run_tx(
+                _impl,
+                keys=(LockKey.TRACKS, "setting:tracks_close"),
+                retries=4,
+            )
+        logger.info(
+            "Track settings updated max_tracks=%s duration_ms=%s close_ts=%s",
+            max_tracks,
+            duration_ms,
+            normalized_close if close_value is not UNSET else UNSET,
+        )
+        return self.get_track_settings(
+            fallback_max_tracks=fallback_max_tracks, now_ts=now_ts
+        )
+
     def set_tracks_close(self, close_ts: Optional[int]) -> int:
         """Atomically set/disable tracks close time and cancel stale announcements."""
         normalized = int(close_ts) if close_ts is not None else None
@@ -204,30 +356,7 @@ class SettingsService:
             normalized = None
 
         def _impl(s: Session) -> int:
-            upsert_setting(
-                s,
-                SettingKey.TRACKS_CLOSE_AT_TS,
-                str(normalized) if normalized is not None else "0",
-            )
-            upsert_setting(s, SettingKey.TRACKS_CLOSE_ANNOUNCED_FOR_TS, "0")
-            s.execute(
-                update(DeliveryJob)
-                .where(
-                    DeliveryJob.kind
-                    == OutboxJobKind.TRACKS_CLOSE_ANNOUNCE,
-                    DeliveryJob.status.in_(
-                        [
-                            OutboxJobStatus.PENDING,
-                            OutboxJobStatus.PROCESSING,
-                        ]
-                    ),
-                )
-                .values(
-                    status=OutboxJobStatus.CANCELLED.value,
-                    lease_until=None,
-                    updated_at=utcnow(),
-                )
-            )
+            self._write_tracks_close_in_tx(s, normalized)
             return 0 if normalized is None else normalized
 
         result = self.db.run_tx(

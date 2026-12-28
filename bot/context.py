@@ -12,7 +12,6 @@ from core.env import get_env
 @dataclass
 class BotContext:
     services: Services
-    admin_id: int
     config: Optional[Config] = None
 
     @property
@@ -33,4 +32,4 @@ def resolve_context(ctx: Optional[BotContext]) -> BotContext:
         db_path=get_env("DB_PATH", "database.sqlite3") or "database.sqlite3",
     )
     services = build_services(db)
-    return BotContext(services=services, admin_id=config.admin_id, config=config)
+    return BotContext(services=services, config=config)

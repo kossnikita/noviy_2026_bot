@@ -6,7 +6,7 @@ from typing import Any, Iterable, Optional
 from aiogram.types import InlineKeyboardMarkup
 from moneyed import Currency, Money
 
-from bot.plugins.system.guest_payments.fee import (
+from core.services.guest_payments import (
     FeeConfig,
     format_decimal_plain,
     format_minor_units,

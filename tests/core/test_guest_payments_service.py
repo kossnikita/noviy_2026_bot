@@ -195,13 +195,12 @@ def test_unpaid_users_exclude_admins_and_paid(file_db):
         user_id=2, amount_minor=1000000, currency="KZT", guests_covered=2
     ).payment
     payments.attach_second_user(group.id, 4)
-    unpaid = payments.list_unpaid_users(999)
+    unpaid = payments.list_unpaid_users()
     assert [u.id for u in unpaid] == [3]
-    assert payments.count_unpaid_users(999) == 1
-    assert payments.count_unpaid(999) == 1
-    # ADMIN_ID not present in users is still excluded naturally.
-    assert [u.id for u in payments.list_unpaid_users(3)] == []
-    assert payments.count_unpaid_users(3) == 0
+    assert payments.count_unpaid_users() == 1
+    assert payments.count_unpaid() == 1
+    # Non-admin user id 3 is still unpaid; admin flag is the only exclusion.
+    assert [u.id for u in payments.list_unpaid_users()] == [3]
 
 
 def test_list_all_unpaid_users_filters_and_order(file_db):
@@ -239,13 +238,9 @@ def test_list_all_unpaid_users_filters_and_order(file_db):
         user_id=6, username="u6", first_name="F", last_name=None,
         is_admin=False, is_blacklisted=False,
     )
-    all_unpaid = payments.list_all_unpaid_users(999)
+    all_unpaid = payments.list_all_unpaid_users()
     assert [u.id for u in all_unpaid] == [4, 5]
-    assert [u.id for u in payments.list_all_unpaid_users(5)] == [4]
-    # ADMIN_ID absent from users is excluded naturally.
-    assert [
-        u.id for u in payments.list_all_unpaid_users(777)
-    ] == [u.id for u in all_unpaid]
+    assert [u.id for u in payments.list_all_unpaid_users()] == [4, 5]
 
 
 def test_ui_message_tracking_attempts_and_cleanup(file_db):

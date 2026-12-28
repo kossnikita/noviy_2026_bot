@@ -51,11 +51,11 @@ RUN addgroup --gid 1000 appuser \
 COPY --chown=appuser:appuser --from=python_builder /app/.venv /app/.venv
 COPY --chown=appuser:appuser api/ /app/api
 COPY --chown=appuser:appuser bot/ /app/bot
-ARG GUEST_PAYMENTS_NAMES_URL=https://raw.githubusercontent.com/mdanina/nen-imena-dataset/refs/heads/main/data/names.csv
-RUN curl -fsSL --retry 3 "$GUEST_PAYMENTS_NAMES_URL" -o /app/bot/plugins/system/guest_payments/names.csv \
-    && test -s /app/bot/plugins/system/guest_payments/names.csv \
-    && chown appuser:appuser /app/bot/plugins/system/guest_payments/names.csv
 COPY --chown=appuser:appuser core/ /app/core
+ARG GUEST_PAYMENTS_NAMES_URL=https://raw.githubusercontent.com/mdanina/nen-imena-dataset/refs/heads/main/data/names.csv
+RUN curl -fsSL --retry 3 "$GUEST_PAYMENTS_NAMES_URL" -o /app/core/services/guest_payments/names.csv \
+    && test -s /app/core/services/guest_payments/names.csv \
+    && chown appuser:appuser /app/core/services/guest_payments/names.csv
 COPY --chown=appuser:appuser docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # OBS overlay (single-file HTML built by overlay_builder)

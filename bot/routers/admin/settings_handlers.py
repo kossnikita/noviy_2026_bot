@@ -24,7 +24,7 @@ def register_settings_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def toggle_new_users(
         message: Message, state: FSMContext
     ) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if settings is None:

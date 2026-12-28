@@ -14,10 +14,10 @@ from aiogram.types import Message
 from bot.ui import esc, esc_attr, local_time_html
 from core.constants import SettingKey
 from core.services import (
+    AdminService,
+    AdminTrackPage,
     SettingsService,
-    TracksService,
     UserService,
-    display_name,
 )
 
 _LOG = logging.getLogger("tracks.admin")
@@ -31,30 +31,11 @@ def _dt_ts(value: Optional[datetime]) -> Optional[int]:
     return int(value.timestamp())
 
 
-def _user_label(user, user_id: int) -> str:
-    if user is None:
-        return f"ID {user_id}"
-    full_name = " ".join(
-        part.strip()
-        for part in (user.first_name, user.last_name)
-        if str(part or "").strip()
-    )
-    username = (user.username or "").strip().lstrip("@")
-    if username and full_name:
-        return f"@{esc(username)} ({esc(full_name)})"
-    if username:
-        return f"@{esc(username)}"
-    return esc(display_name(user.first_name, user.last_name, user.username, user_id))
-
-
-def _build_tracks_list(
-    tracks_service: TracksService, users_service: Optional[UserService]
-) -> list[str]:
-    rows = list(reversed(tracks_service.list_all(limit=10000)))
+def _build_tracks_list(page: AdminTrackPage) -> list[str]:
+    rows = page.items
     if not rows:
         return ["🎵 <b>Список треков</b>\n\nТреков пока нет."]
 
-    user_cache: dict[int, object] = {}
     blocks: list[str] = []
     for index, row in enumerate(rows, start=1):
         artist = esc(row.artist or "—")
@@ -62,18 +43,12 @@ def _build_tracks_list(
         title = f"{artist} — {name}"
         if row.url:
             title = f'<a href="{esc_attr(row.url)}">{title}</a>'
-        added_by = int(row.added_by)
-        if added_by not in user_cache:
-            user = None
-            if users_service is not None:
-                user = users_service.get(added_by)
-            user_cache[added_by] = user
-        author = _user_label(user_cache[added_by], added_by)
+        author = esc(row.author_label)
         ts = _dt_ts(row.added_at)
         when = local_time_html(ts) if ts is not None else "—"
         blocks.append(f"{index}. {title}\n   👤 {author} · 🕒 {when}")
 
-    header = f"🎵 <b>Список треков</b> — всего: {len(rows)}"
+    header = f"🎵 <b>Список треков</b> — всего: {page.total}"
     chunks: list[str] = []
     current = header
     for block in blocks:
@@ -92,16 +67,26 @@ def register_admin_handlers(
     router: Router,
     *,
     settings: SettingsService,
-    admin_id: int,
     fallback_max_tracks: int,
-    tracks: Optional[TracksService] = None,
+    admin: AdminService,
     users: Optional[UserService] = None,
 ) -> None:
+    async def _is_admin(message: Message) -> bool:
+        if message.from_user is None or users is None:
+            return False
+        try:
+            return await asyncio.to_thread(
+                users.is_admin, int(message.from_user.id)
+            )
+        except Exception:
+            _LOG.exception("Failed to check admin flag")
+            return False
+
     @router.message(
         Command("tracks_limit"), F.chat.type == ChatType.PRIVATE
     )
     async def tracks_limit(message: Message, state: FSMContext) -> None:
-        if not message.from_user or message.from_user.id != admin_id:
+        if not await _is_admin(message):
             return
         await state.clear()
         if not message.text:
@@ -147,26 +132,28 @@ def register_admin_handlers(
                 f"Готово. Лимит треков на пользователя: {n}"
             )
         _LOG.info(
-            "Tracks limit set to %s by admin_id=%s", n, admin_id
+            "Tracks limit set to %s by admin_id=%s",
+            n,
+            message.from_user.id if message.from_user else 0,
         )
 
     @router.message(
         Command("tracks_list"), F.chat.type == ChatType.PRIVATE
     )
     async def tracks_list(message: Message, state: FSMContext) -> None:
-        if not message.from_user or message.from_user.id != admin_id:
+        if not await _is_admin(message):
             return
         await state.clear()
-        if tracks is None:
-            await message.answer("Репозиторий треков недоступен.")
-            return
-        chunks = await asyncio.to_thread(_build_tracks_list, tracks, users)
+        page = await asyncio.to_thread(
+            admin.list_tracks, limit=10000, offset=0, order="asc"
+        )
+        chunks = _build_tracks_list(page)
         for chunk in chunks:
             await message.answer(
                 chunk, link_preview_options=None
             )
         _LOG.info(
             "Tracks list requested by admin_id=%s chunks=%s",
-            admin_id,
+            message.from_user.id if message.from_user else 0,
             len(chunks),
         )

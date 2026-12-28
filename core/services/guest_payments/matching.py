@@ -290,12 +290,10 @@ def _score_query(
     return 0
 
 
-def _is_excluded(user: Any, admin_id: int, exclude_ids: set[int]) -> bool:
+def _is_excluded(user: Any, exclude_ids: set[int]) -> bool:
     try:
         uid = int(getattr(user, "id"))
     except (TypeError, ValueError):
-        return True
-    if uid == int(admin_id):
         return True
     if bool(getattr(user, "is_admin", False)):
         return True
@@ -305,7 +303,6 @@ def _is_excluded(user: Any, admin_id: int, exclude_ids: set[int]) -> bool:
 def match_candidate(
     query: str,
     users: Iterable[Any],
-    admin_id: int = 0,
     exclude_ids: Iterable[int] = (),
     index: Optional[NameIndex] = None,
 ) -> Any | None:
@@ -314,7 +311,7 @@ def match_candidate(
         return None
     excluded = {int(v) for v in exclude_ids}
     eligible = [
-        user for user in users if not _is_excluded(user, admin_id, excluded)
+        user for user in users if not _is_excluded(user, excluded)
     ]
     if not eligible:
         return None

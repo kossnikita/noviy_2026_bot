@@ -104,7 +104,6 @@ class Plugin:
         self._ctx = resolve_context(ctx)
         self._td = self._ctx.services.td
         self._users = self._ctx.services.users
-        self._admin_id = int(self._ctx.admin_id)
         self._user_last: dict[int, float] = {}
         self._chat_last: dict[int, float] = {}
 
@@ -154,14 +153,13 @@ class Plugin:
             return True
 
     async def _is_admin(self, user_id: int) -> bool:
-        if int(user_id) == self._admin_id:
-            return True
         try:
-            user = await asyncio.to_thread(self._users.get, int(user_id))
+            return bool(
+                await asyncio.to_thread(self._users.is_admin, int(user_id))
+            )
         except Exception:
             _LOG.exception("Failed to check admin flag user_id=%s", user_id)
             return False
-        return bool(user is not None and getattr(user, "is_admin", False))
 
     def _allow_guest_command(
         self, user_id: int, chat_id: int

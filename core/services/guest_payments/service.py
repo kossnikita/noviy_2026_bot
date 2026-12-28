@@ -310,49 +310,48 @@ class GuestPaymentService:
         return first.union(second)
 
     @classmethod
-    def _unpaid_filters(cls, admin_id: int):
+    def _unpaid_filters(cls):
         active_ids = cls._active_participant_ids_subquery()
         return (
             User.is_admin.is_(False),
-            User.id != int(admin_id),
             User.id.notin_(active_ids),
         )
 
-    def count_unpaid(self, admin_id: int = 0) -> int:
-        return self.count_unpaid_users(admin_id)
+    def count_unpaid(self) -> int:
+        return self.count_unpaid_users()
 
     def list_unpaid(
-        self, admin_id: int = 0, limit: int = 10, offset: int = 0
+        self, limit: int = 10, offset: int = 0
     ) -> list[User]:
-        return self.list_unpaid_users(admin_id, limit=limit, offset=offset)
+        return self.list_unpaid_users(limit=limit, offset=offset)
 
-    def count_unpaid_users(self, admin_id: int = 0) -> int:
+    def count_unpaid_users(self) -> int:
         with self.db.session() as s:
             stmt = (
                 select(func.count())
                 .select_from(User)
-                .where(*self._unpaid_filters(admin_id))
+                .where(*self._unpaid_filters())
             )
             return int(s.scalar(stmt) or 0)
 
     def list_unpaid_users(
-        self, admin_id: int = 0, limit: int = 10, offset: int = 0
+        self, limit: int = 10, offset: int = 0
     ) -> list[User]:
         with self.db.session() as s:
             stmt = (
                 select(User)
-                .where(*self._unpaid_filters(admin_id))
+                .where(*self._unpaid_filters())
                 .order_by(User.id)
                 .limit(int(limit))
                 .offset(int(offset))
             )
             return list(s.scalars(stmt))
 
-    def list_all_unpaid_users(self, admin_id: int = 0) -> list[User]:
+    def list_all_unpaid_users(self) -> list[User]:
         with self.db.session() as s:
             stmt = (
                 select(User)
-                .where(*self._unpaid_filters(admin_id))
+                .where(*self._unpaid_filters())
                 .order_by(User.id)
             )
             return list(s.scalars(stmt))

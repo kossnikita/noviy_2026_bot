@@ -26,7 +26,7 @@ def test_create_bot_uses_configured_local_api(db):
         admin_id=1,
         telegram_api_base_url="http://telegram-bot-api:8081",
     )
-    ctx = BotContext(services=services, admin_id=1, config=cfg)
+    ctx = BotContext(services=services, config=cfg)
     bot = create_bot(ctx)
     try:
         assert (

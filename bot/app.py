@@ -63,9 +63,10 @@ def setup_dispatcher(ctx: BotContext) -> Dispatcher:
         len(registry.system_plugins),
     )
 
+    config = ctx.config or load_config()
     common_router = setup_common_router(
         services.users,
-        ctx.admin_id,
+        config.admin_id,
         services.settings,
         services.blacklist,
     )
@@ -75,9 +76,9 @@ def setup_dispatcher(ctx: BotContext) -> Dispatcher:
     admin_router = setup_admin_router(
         services.users,
         services.chats,
-        ctx.admin_id,
         services.blacklist,
         services.settings,
+        admin_service=services.admin,
         timezone_name=event_timezone,
     )
     group_router = setup_group_router(services.chats, services.users)

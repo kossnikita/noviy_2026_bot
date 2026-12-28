@@ -5,15 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from bot.plugins.system.guest_payments.fee import (
+from core.services.guest_payments import (
     FeeConfigError,
-    format_minor_units,
-    parse_fee_config,
-)
-from bot.plugins.system.guest_payments.statement import (
     MAX_PDF_BYTES,
     clean_details,
+    format_minor_units,
     has_pdf_magic,
+    parse_fee_config,
     parse_statement_pdf,
     parse_statement_text,
     validate_pdf_metadata,

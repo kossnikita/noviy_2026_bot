@@ -9,7 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
 from bot.context import BotContext, resolve_context
-from bot.plugins.system.guest_payments.fee import (
+from core.services.guest_payments import (
     FeeConfig,
     FeeConfigError,
     parse_fee_config,

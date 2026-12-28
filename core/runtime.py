@@ -145,7 +145,7 @@ async def run_runtime(
             db = await asyncio.to_thread(init_database)
         services = build_services(db)
         app = create_app(db=db, services=services)
-        ctx = BotContext(services=services, admin_id=cfg.admin_id, config=cfg)
+        ctx = BotContext(services=services, config=cfg)
         bot = create_bot(ctx)
         dp = setup_dispatcher(ctx)
 
@@ -157,7 +157,8 @@ async def run_runtime(
                 pass
 
         await services.player.start()
-        await configure_bot_commands(bot, cfg.admin_id)
+        admin_ids = await asyncio.to_thread(services.users.list_admin_ids)
+        await configure_bot_commands(bot, admin_ids)
 
         port = int(get_env("APP_PORT", "8080") or "8080")
         config = uvicorn.Config(

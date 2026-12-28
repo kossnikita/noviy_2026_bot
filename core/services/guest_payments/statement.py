@@ -10,7 +10,7 @@ from typing import Optional
 from moneyed import Currency, Money
 from pypdf import PdfReader
 
-from bot.plugins.system.guest_payments.fee import (
+from core.services.guest_payments.fee import (
     FeeConfigError,
     resolve_currency,
 )

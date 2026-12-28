@@ -8,9 +8,11 @@ from core.db import Db
 from core.media_processing import MediaProcessor
 from core.player import PlayerService
 from core.services import (
+    AdminService,
     BlacklistService,
     ChatService,
     GuestPaymentService,
+    GuestPaymentsWorkflowService,
     OutboxService,
     PhotoService,
     PrizeService,
@@ -31,8 +33,10 @@ class Services:
     users: UserService
     chats: ChatService
     guest_payments: GuestPaymentService
+    guest_payments_workflow: GuestPaymentsWorkflowService
     blacklist: BlacklistService
     settings: SettingsService
+    admin: AdminService
     tracks: TracksService
     vouchers: VoucherService
     voucher_messages: VoucherMessageService
@@ -67,13 +71,20 @@ def build_services(
     td_bus = TdEventBus()
     td.set_notifier(td_bus.notify_threadsafe)
     resolved_player = player if player is not None else PlayerService(db, tracks)
+    settings = SettingsService(db)
+    users = UserService(db)
+    guest_payments = GuestPaymentService(db)
     services = Services(
         db=db,
-        users=UserService(db),
+        users=users,
         chats=ChatService(db),
-        guest_payments=GuestPaymentService(db),
+        guest_payments=guest_payments,
+        guest_payments_workflow=GuestPaymentsWorkflowService(
+            guest_payments, users
+        ),
         blacklist=BlacklistService(db),
-        settings=SettingsService(db),
+        settings=settings,
+        admin=AdminService(db, settings=settings),
         tracks=tracks,
         vouchers=VoucherService(db),
         voucher_messages=VoucherMessageService(db),

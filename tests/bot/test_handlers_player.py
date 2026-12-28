@@ -40,7 +40,7 @@ def _update_with_callback(
 def _ctx(db, admin_id: int) -> BotContext:
     services = build_services(db)
     cfg = Config(bot_token="42:TEST", admin_id=admin_id)
-    return BotContext(services=services, admin_id=admin_id, config=cfg)
+    return BotContext(services=services, config=cfg)
 
 
 @pytest.mark.asyncio

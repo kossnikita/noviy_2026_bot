@@ -91,12 +91,21 @@ def _last_sent_message_id(session, chat_id: int) -> int:
 
 
 def _dispatcher(services, admin_id: int) -> Dispatcher:
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     router = setup_admin_router(
         services.users,
         services.chats,
-        admin_id,
         services.blacklist,
         services.settings,
+        admin_service=services.admin,
         timezone_name="Europe/Moscow",
     )
     dp = Dispatcher(storage=MemoryStorage())

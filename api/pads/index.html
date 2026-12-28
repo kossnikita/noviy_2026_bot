@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src ws: wss:; worker-src blob:; img-src data:; base-uri 'none'; form-action 'none'">
@@ -15,7 +16,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system
 main{max-width:1320px;margin:0 auto;padding:20px 16px 40px}
 header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:16px}
 h1{font-size:22px;line-height:1.2;margin:0;letter-spacing:-.01em}
-button,input{font:inherit;color:inherit}
+button,input{font:inherit;color:inherit;-webkit-appearance:none;appearance:none}
+button{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
 .btn:hover{border-color:#525a66}
 .btn.main{background:var(--ink);color:#0b0c0e;border-color:var(--ink);font-weight:600}
@@ -37,7 +39,7 @@ input{display:block;width:100%;min-height:44px;margin-top:4px;padding:0 12px;fon
 .decks{display:grid;grid-template-columns:1fr 1fr;gap:16px 28px}
 h2{font-size:15px;line-height:1.3;margin:0 0 8px}
 .pads{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.pad{--c:#fff;position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;min-height:140px;padding:12px;border:1px solid color-mix(in srgb,var(--c) 45%,#15171b);border-radius:12px;background:color-mix(in srgb,var(--c) 9%,#121417);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad{--c:#fff;position:relative;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;min-height:140px;padding:12px;border:1px solid color-mix(in srgb,var(--c) 45%,#15171b);border-radius:12px;background:color-mix(in srgb,var(--c) 9%,#121417);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .pad b{font-size:18px;line-height:1.15}
 .pad i{font-style:normal;font-size:14px;color:var(--c);font-variant-numeric:tabular-nums}
 .pad small{font-size:13px;color:var(--mut);line-height:1.3;overflow-wrap:anywhere}
@@ -76,17 +78,17 @@ footer code{color:var(--ink);font-size:13px}
 </div>
 
 <section class="box" id="midiBox" hidden>
-  <p id="midiText">Подключи DDJ-400 по USB и разреши доступ. Chrome спросит один раз.</p>
+  <p id="midiText">Подключи DDJ-400 по USB и разреши доступ. Браузер спросит разрешение один раз.</p>
   <button class="btn main" id="midiBtn">Подключить пульт</button>
 </section>
 
 <form class="box" id="setBox" hidden>
   <p>Токены хранятся только в этом браузере. Без токена кнопки на странице нажимаются, но на экран ничего не уходит. Прямой канал работает только на локальной странице (<code>file://</code> или <code>http://localhost</code>); адрес TD указывается без <code>?token=</code>.</p>
   <div class="row">
-    <label>Токен сервера<input id="token" type="password" autocomplete="off" spellcheck="false"></label>
-    <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" placeholder="wss://noviy.kossnikita.ru/api/ws/pads" autocomplete="off" spellcheck="false"></label>
-    <label id="directLabel" hidden>Прямой адрес TD<input id="direct" type="text" placeholder="ws://192.168.1.50:8765/pads" autocomplete="off" spellcheck="false"></label>
-    <label id="directTokenLabel" hidden>Токен прямого канала<input id="directToken" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Токен сервера<input id="token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label id="hostLabel" hidden>Адрес сервера<input id="host" type="text" inputmode="url" placeholder="wss://noviy.kossnikita.ru/api/ws/pads" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label id="directLabel" hidden>Прямой адрес TD<input id="direct" type="text" inputmode="url" placeholder="ws://192.168.1.50:8765/pads" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label id="directTokenLabel" hidden>Токен прямого канала<input id="directToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <button class="btn main" type="submit">Сохранить</button>
     <button class="btn" type="button" id="resetBtn">Сбросить привязку</button>
   </div>
@@ -180,7 +182,7 @@ const fromHash = new URLSearchParams(location.hash.slice(1)).get('token');
 if (fromHash) {
   token = fromHash;
   store.set('token', token);
-  history.replaceState(null, '', location.pathname + location.search);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
 }
 /* The server address can be changed only when the page is opened locally. */
 const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -244,12 +246,37 @@ function turn(name, value) {
 /* Timers live in a worker: a hidden tab slows ordinary timers down. */
 const jobs = new Map();
 let jobId = 0;
-const worker = new Worker(URL.createObjectURL(new Blob([
-  'setInterval(()=>postMessage(0),1000);onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])',
-], { type: 'text/javascript' })));
-const later = (fn, ms) => { jobs.set(++jobId, fn); worker.postMessage([jobId, ms]); };
-worker.onmessage = e => {
-  if (e.data) { const fn = jobs.get(e.data); jobs.delete(e.data); if (fn) fn(); } else everySecond();
+let worker = null;
+let fallbackTimer = 0;
+const startFallback = () => {
+  if (fallbackTimer) return;
+  fallbackTimer = setInterval(everySecond, 1000);
+  for (const [id, job] of [...jobs]) {
+    jobs.delete(id);
+    setTimeout(job.fn, Math.max(0, job.at - performance.now()));
+  }
+};
+try {
+  const w = new Worker(URL.createObjectURL(new Blob([
+    'setInterval(()=>postMessage(0),1000);onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])',
+  ], { type: 'text/javascript' })));
+  worker = w;
+  w.onmessage = e => {
+    if (e.data) { const job = jobs.get(e.data); jobs.delete(e.data); if (job) job.fn(); } else everySecond();
+  };
+  w.onerror = () => {
+    if (worker === w) worker = null;
+    try { w.terminate(); } catch {}
+    startFallback();
+  };
+} catch { worker = null; }
+if (!worker) startFallback();
+const later = (fn, ms) => {
+  if (!worker) { setTimeout(fn, ms); return; }
+  const id = ++jobId;
+  jobs.set(id, { fn, at: performance.now() + ms });
+  try { worker.postMessage([id, ms]); }
+  catch { worker = null; startFallback(); }
 };
 
 /* ---------- channels: direct WS to TD and API relay, both hot standby ---------- */
@@ -485,8 +512,8 @@ function bindInputs() {
 }
 async function openMidi() {
   if (!navigator.requestMIDIAccess) {
-    stat('sMidi', 'bad', 'браузер не умеет');
-    $('midiText').textContent = 'Этот браузер не читает пульт. Открой страницу в Chrome на Mac. Кнопки ниже работают и так.';
+    stat('sMidi', 'bad', 'нет Web MIDI');
+    $('midiText').textContent = 'Safari не поддерживает Web MIDI. Кнопки работают мышью и клавишами; для DDJ-400 открой страницу в Chrome на Mac.';
     $('midiBtn').hidden = true;
     $('midiBox').hidden = false;
     return;
@@ -498,7 +525,7 @@ async function openMidi() {
     bindInputs();
   } catch {
     stat('sMidi', 'bad', 'доступ закрыт');
-    $('midiText').textContent = 'Chrome не дал доступ к пульту. Нажми значок слева от адреса страницы, разреши MIDI и обнови страницу.';
+    $('midiText').textContent = 'Браузер не дал доступ к пульту. Разреши MIDI в настройках сайта и обнови страницу.';
     $('midiBox').hidden = false;
   }
 }
@@ -580,6 +607,10 @@ addEventListener('keyup', e => { const name = keyPad(e); if (name) release(name,
 // The page never sees "key up" or "pointer up" after it loses focus; the controller still works.
 addEventListener('blur', () => releaseWhere(s => /^(k|p|focus)/.test(s)));
 addEventListener('pagehide', () => releaseWhere(() => true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseWhere(s => /^(k|p|focus)/.test(s));
+  else everySecond();
+});
 
 function openSettings(v) { $('setBox').hidden = !v; $('setBtn').setAttribute('aria-expanded', v); }
 $('setBtn').onclick = () => openSettings($('setBox').hidden);

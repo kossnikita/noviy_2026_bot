@@ -6,8 +6,8 @@ from typing import Optional
 
 import pytest
 
-from bot.plugins.system.guest_payments import matching as matching_module
-from bot.plugins.system.guest_payments.matching import (
+from core.services.guest_payments import matching as matching_module
+from core.services.guest_payments.matching import (
     NAMES_CSV_PATH,
     build_user_name_data,
     find_candidate,
@@ -79,7 +79,7 @@ def test_missing_names_csv_falls_back_to_empty_index(tmp_path, monkeypatch):
     assert index.size() == 0
     # Direct normalized/transliterated fallback still matches without dataset.
     users = [UserStub(1, username="amir", first_name="Амир", last_name="Анасян")]
-    assert _id(match_candidate("Amir", users, admin_id=999)) == 1
+    assert _id(match_candidate("Amir", users)) == 1
 
 
 def test_normalization_and_transliteration():
@@ -100,12 +100,12 @@ def test_match_username_priority_and_at_without_fallback():
         UserStub(11, username="other", first_name="Амир", last_name="Анасян"),
     ]
     # exact username wins over matching first name
-    assert _id(match_candidate("amir", users, admin_id=999)) == 10
-    assert _id(match_candidate("@Amir", users, admin_id=999)) == 10
+    assert _id(match_candidate("amir", users)) == 10
+    assert _id(match_candidate("@Amir", users)) == 10
     # @ username not found -> no fallback to name matching
-    assert match_candidate("@Амир", users, admin_id=999) is None
+    assert match_candidate("@Амир", users) is None
     # plain username not found falls back to names
-    assert _id(match_candidate("Амир", users, admin_id=999)) == 11
+    assert _id(match_candidate("Амир", users)) == 11
 
 
 def test_match_names_latin_cyrillic_short_forms_and_initials():
@@ -116,18 +116,18 @@ def test_match_names_latin_cyrillic_short_forms_and_initials():
         UserStub(4, username="yuliya", first_name="Юлия", last_name="Ким"),
         UserStub(5, username="ilya", first_name="Илья", last_name="Кузнецов"),
     ]
-    assert _id(match_candidate("Ира", users, admin_id=999)) == 1
-    assert _id(match_candidate("Irina", users, admin_id=999)) == 1
-    assert _id(match_candidate("Саша", users, admin_id=999)) == 2
-    assert _id(match_candidate("Sasha", users, admin_id=999)) == 2
-    assert _id(match_candidate("Александра", users, admin_id=999)) == 3
-    assert _id(match_candidate("Юля", users, admin_id=999)) == 4
-    assert _id(match_candidate("Yuliya", users, admin_id=999)) == 4
-    assert _id(match_candidate("Илья Кузнецов", users, admin_id=999)) == 5
-    assert _id(match_candidate("Кузнецов Илья", users, admin_id=999)) == 5
-    assert _id(match_candidate("Илья К.", users, admin_id=999)) == 5
-    assert _id(match_candidate("Ilya K.", users, admin_id=999)) == 5
-    assert _id(match_candidate("Кузнецов", users, admin_id=999)) == 5
+    assert _id(match_candidate("Ира", users)) == 1
+    assert _id(match_candidate("Irina", users)) == 1
+    assert _id(match_candidate("Саша", users)) == 2
+    assert _id(match_candidate("Sasha", users)) == 2
+    assert _id(match_candidate("Александра", users)) == 3
+    assert _id(match_candidate("Юля", users)) == 4
+    assert _id(match_candidate("Yuliya", users)) == 4
+    assert _id(match_candidate("Илья Кузнецов", users)) == 5
+    assert _id(match_candidate("Кузнецов Илья", users)) == 5
+    assert _id(match_candidate("Илья К.", users)) == 5
+    assert _id(match_candidate("Ilya K.", users)) == 5
+    assert _id(match_candidate("Кузнецов", users)) == 5
 
 
 def test_match_full_name_inside_first_name_and_fallback():
@@ -140,25 +140,25 @@ def test_match_full_name_inside_first_name_and_fallback():
     data = build_user_name_data(users[0])
     assert data.given_tokens == ("amir",)
     assert data.surname_tokens == ("anasyan",)
-    assert _id(match_candidate("Amir", users, admin_id=999)) == 7
-    assert _id(match_candidate("Амир", users, admin_id=999)) == 7
-    assert _id(match_candidate("Anasyan", users, admin_id=999)) == 7
-    assert _id(match_candidate("Анасян", users, admin_id=999)) == 7
-    assert _id(match_candidate("Amir Anasyan", users, admin_id=999)) == 7
-    assert _id(match_candidate("Amir A.", users, admin_id=999)) == 7
+    assert _id(match_candidate("Amir", users)) == 7
+    assert _id(match_candidate("Амир", users)) == 7
+    assert _id(match_candidate("Anasyan", users)) == 7
+    assert _id(match_candidate("Анасян", users)) == 7
+    assert _id(match_candidate("Amir Anasyan", users)) == 7
+    assert _id(match_candidate("Amir A.", users)) == 7
     # Ambiguous equal-score match picks lower user.id deterministically.
-    assert _id(match_candidate("Амир Анасян", users, admin_id=999)) == 7
-    assert _id(match_candidate("Амир Анасян", [users[1]], admin_id=999)) == 8
+    assert _id(match_candidate("Амир Анасян", users)) == 7
+    assert _id(match_candidate("Амир Анасян", [users[1]])) == 8
     # 3+ tokens with patronymic ignored when first name + surname matched
     assert _id(
-        match_candidate("Мария Сергеевна Иванова", users, admin_id=999)
+        match_candidate("Мария Сергеевна Иванова", users)
     ) == 9
-    assert _id(match_candidate("Иванова Мария", users, admin_id=999)) == 9
-    assert match_candidate("Несуществующее Имя", users, admin_id=999) is None
+    assert _id(match_candidate("Иванова Мария", users)) == 9
+    assert match_candidate("Несуществующее Имя", users) is None
     # User with no name fields is never matched by text
-    assert match_candidate("Мария", [users[3]], admin_id=999) is None
+    assert match_candidate("Мария", [users[3]]) is None
     # find_candidate alias
-    assert find_candidate("Мария", users, admin_id=999) is not None
+    assert find_candidate("Мария", users) is not None
 
 
 def test_postanovka_irina_short_forms_ambiguous_deterministic():
@@ -167,7 +167,7 @@ def test_postanovka_irina_short_forms_ambiguous_deterministic():
         UserStub(21, first_name="Ирина", last_name="Тест"),
     ]
     # Ира maps to both Ирина/Ирек short form sets; deterministic lowest id wins.
-    picked = match_candidate("Ира", users, admin_id=999)
+    picked = match_candidate("Ира", users)
     assert picked is not None
     assert picked.id == 20
 
@@ -178,14 +178,13 @@ def test_excludes_admins_includes_blacklisted_and_tie_break():
         UserStub(2, first_name="Амир", is_blacklisted=True),
         UserStub(3, first_name="Амир", is_blacklisted=False),
     ]
-    # ADMIN_ID excluded
     only_admin = [UserStub(4, first_name="Амир", is_admin=True)]
-    assert match_candidate("Амир", only_admin, admin_id=4) is None
+    assert match_candidate("Амир", only_admin) is None
     # is_admin users excluded, tie-break by lowest id among allowed users
-    assert _id(match_candidate("Амир", users, admin_id=999)) == 2
-    # ADMIN_ID is excluded even if DB row doesn't have is_admin
-    assert _id(match_candidate("Амир", [UserStub(5, first_name="Амир")], admin_id=5)) is None
+    assert _id(match_candidate("Амир", users)) == 2
+    # Users without is_admin are eligible regardless of id
+    assert _id(match_candidate("Амир", [UserStub(5, first_name="Амир")])) == 5
     # exclude_ids honoured
     assert _id(
-        match_candidate("Амир", users, admin_id=999, exclude_ids=[2])
+        match_candidate("Амир", users, exclude_ids=[2])
     ) == 3

@@ -26,7 +26,7 @@ from bot.middlewares.guest_payments_commands import (
 from bot.plugins.system.guest_payments import ui
 from bot.plugins.system.guest_payments.plugin import Plugin
 from bot.plugins.system.guest_payments.states import GuestPaymentsStates
-from bot.plugins.system.guest_payments.statement import (
+from core.services.guest_payments import (
     MAX_PDF_BYTES,
     parse_statement_text,
 )
@@ -102,6 +102,15 @@ def _make_ctx(
     tolerance: str = "10",
 ) -> BotContext:
     services = build_services(db)
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     cfg = Config(
         bot_token="42:TEST",
         admin_id=admin_id,
@@ -110,7 +119,7 @@ def _make_ctx(
         guest_fee_tolerance_percent=tolerance,
         event_timezone="Europe/Moscow",
     )
-    return BotContext(services=services, admin_id=admin_id, config=cfg)
+    return BotContext(services=services, config=cfg)
 
 
 def _make_plugin_stack(
@@ -923,7 +932,7 @@ async def test_back_admin_and_close_for_admin_variants(
     assert _tracked(ctx, admin_id) == []
     assert plugin._controller._sessions.get(admin_id) is None
 
-    # is_admin user without ADMIN_ID: menu uses close instead of back_admin.
+    # is_admin user: menu also has back_admin.
     _add_user(
         ctx, 555, username="moder", first_name="Moder", is_admin=True
     )
@@ -935,7 +944,7 @@ async def test_back_admin_and_close_for_admin_variants(
     )
     menu_other_id, menu_other = _last_sent(session, 555)
     assert _button_by_cb(menu_other.reply_markup, ui.CLOSE_CB) is not None
-    assert _button_by_cb(menu_other.reply_markup, ui.BACK_ADMIN_CB) is None
+    assert _button_by_cb(menu_other.reply_markup, ui.BACK_ADMIN_CB) is not None
     await dp.feed_update(
         bot,
         _callback_update(
@@ -946,21 +955,28 @@ async def test_back_admin_and_close_for_admin_variants(
             data=ui.BACK_ADMIN_CB,
         ),
     )
-    assert any(
-        "Недостаточно прав" in (getattr(a, "text", "") or "")
-        for a in _answers(session)
+    dashboard_other = _edited(session, menu_other_id)[-1]
+    assert "Админ-панель" in dashboard_other.text
+    assert _tracked(ctx, 555) == []
+
+    await dp.feed_update(
+        bot,
+        _message_update(
+            5, chat_id=555, user_id=555, text="/payments"
+        ),
     )
+    menu_close_id, _menu_close = _last_sent(session, 555)
     await dp.feed_update(
         bot,
         _callback_update(
-            5,
+            6,
             chat_id=555,
-            message_id=menu_other_id,
+            message_id=menu_close_id,
             user_id=555,
             data=ui.CLOSE_CB,
         ),
     )
-    assert menu_other_id in _deleted_ids(session)
+    assert menu_close_id in _deleted_ids(session)
     assert _tracked(ctx, 555) == []
 
 
@@ -1506,14 +1522,6 @@ async def test_command_middleware_integration_with_real_routers(
 ):
     bot, session = bot_and_session
     ctx = _make_ctx(db, admin_id=admin_id)
-    ctx.services.users.create_user(
-        user_id=admin_id,
-        username="admin",
-        first_name="Admin",
-        last_name=None,
-        is_admin=True,
-        is_blacklisted=False,
-    )
     from bot.plugins.loader import registry
 
     for command in ("/start", "/help", "/menu", "/admin"):
@@ -1563,14 +1571,6 @@ async def test_command_middleware_preserves_confirmed_and_sends_partial_report(
 ):
     bot, session = bot_and_session
     ctx = _make_ctx(db, admin_id=admin_id)
-    ctx.services.users.create_user(
-        user_id=admin_id,
-        username="admin",
-        first_name="Admin",
-        last_name=None,
-        is_admin=True,
-        is_blacklisted=False,
-    )
     _add_user(ctx, 20, username="amir", first_name="Амир", last_name="Анасян")
     _add_user(ctx, 21, username="anna", first_name="Анна", last_name="Смирнова")
     layout = """
@@ -2027,7 +2027,7 @@ async def test_pdf_parse_errors_and_no_rows_report(
     bot, session = bot_and_session
     ctx = _make_ctx(db, admin_id=admin_id)
     import bot.plugins.system.guest_payments.handlers as handlers_mod
-    from bot.plugins.system.guest_payments.statement import ParsedStatement
+    from core.services.guest_payments import ParsedStatement
 
     parsed = ParsedStatement(
         rows=[],

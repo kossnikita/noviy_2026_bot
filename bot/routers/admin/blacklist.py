@@ -79,7 +79,7 @@ def register_blacklist_handlers(
 
     @router.message(Command("blacklist_add"), F.chat.type == ChatType.PRIVATE)
     async def blacklist_add(message: Message, state: FSMContext) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if not message.text:
@@ -111,7 +111,7 @@ def register_blacklist_handlers(
         Command("blacklist_remove"), F.chat.type == ChatType.PRIVATE
     )
     async def blacklist_remove(message: Message, state: FSMContext) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if not message.text:
@@ -128,7 +128,7 @@ def register_blacklist_handlers(
 
     @router.message(Command("blacklist_list"), F.chat.type == ChatType.PRIVATE)
     async def blacklist_list(message: Message, state: FSMContext) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if blacklist is None:
@@ -166,7 +166,7 @@ def register_blacklist_handlers(
     async def blacklist_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         await state.clear()
@@ -186,7 +186,7 @@ def register_blacklist_handlers(
     async def blacklist_delete_ask(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if blacklist is None or cb.message is None:
@@ -238,7 +238,7 @@ def register_blacklist_handlers(
     async def blacklist_delete_confirm(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if blacklist is None:

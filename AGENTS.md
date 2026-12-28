@@ -19,7 +19,7 @@ Party contests Telegram bot with a FastAPI backend. A single Python process (`co
   - `core/models.py`, `core/db.py` (engine, transactions, keyed locks), `core/constants.py`, `core/errors.py`, `core/security.py`, `core/env.py`, `core/logging_config.py`.
   - `core/media_processing.py` – ffmpeg/ImageMagick media processing per `td-ws-contract.md`; `core/storage.py` – local/S3 storage backends for processed media.
   - `core/services/td.py` – TouchDesigner event journal/state/commands service and `TdEventBus`; `api/ws_td.py` – `/ws/td` WebSocket endpoint; `api/ws_pads.py`, `api/pads_hub.py` – DJ pads `/ws/pads` endpoint and its in-memory relay to `/ws/td`.
-  - `core/services/` – domain services split by aggregate: `users.py`, `chats.py`, `blacklist.py`, `settings.py`, `tracks.py`, `outbox.py`, `vouchers.py`, `voucher_messages.py`, `photos.py`, `prizes.py`, plus shared `common.py`. `core/services/__init__.py` is the public facade.
+  - `core/services/` – domain services split by aggregate: `users.py`, `chats.py`, `blacklist.py`, `settings.py`, `admin.py`, `tracks.py`, `outbox.py`, `vouchers.py`, `voucher_messages.py`, `photos.py`, `prizes.py`, plus shared `common.py`; `core/services/guest_payments/` is a package with the DB service (`service.py`), pure fee/statement/matching helpers, and `GuestPaymentsWorkflowService` (`workflow.py`). `core/services/__init__.py` is the public facade.
   - `core/player/` – shared player package: `state.py` (playback state), `broadcast.py` (WebSocket queue/clients), `spotify.py` (serialized Spotify sync/actions), `service.py` (`PlayerService`), `compat.py` (debug/test accessors).
   - `core/bootstrap.py`, `core/startup.py`, `core/migrations.py`, `core/context.py` (`Services` container + wiring), `core/repos.py` (legacy repo compatibility), `core/spotify_store.py`, `core/spotify_playlist.py`, and the composition root `core/runtime.py`.
 - `api/` – FastAPI application. Entrypoint: `api/main.py` (API-only standalone); `create_app()` in `api/app.py` (accepts ready `db`, `services`, `player` or creates defaults). Cross-cutting layers: `api/deps.py` (FastAPI dependencies), `api/auth.py`, `api/errors.py`, `api/lifespan.py`, `api/schemas.py`. Route modules: `api/users.py`, `api/chats.py`, `api/blacklist.py`, `api/settings.py`, `api/tracks.py`, `api/player.py`, `api/ws_player.py`, `api/health.py`, `api/photos.py`, `api/slot.py`, `api/vouchers.py`, `api/voucher_messages.py`, `api/spotify_oauth.py`; `api/spotify_playlist.py` is a compatibility re-export. DB compatibility facade: `api/db.py`, `api/db_sa.py`.
@@ -90,7 +90,7 @@ Docker images use uv only in builder stages; the final image contains only `/app
 
 Copy `.env.example` to `.env` and fill values. Main variables:
 
-- `BOT_TOKEN`, `ADMIN_ID` – Telegram bot token and admin Telegram user ID (validated by `core.runtime`).
+- `BOT_TOKEN`, `ADMIN_ID` – Telegram bot token and bootstrap admin Telegram user ID (validated by `core.runtime`). Any `/start` from `ADMIN_ID` sets `users.is_admin=True`; runtime admin permissions are checked only by `users.is_admin` (managed via `/users` API).
 - `BOT_API_TOKEN` – shared token for the external HTTP API/overlay/WebSocket; API requests use `Authorization: Bearer <token>` or `X-API-Token: <token>`. The bot does not use it.
 - `PADS_TOKEN` – send-only token of the DJ pads WebSocket `/ws/pads`; empty disables the endpoint.
 - `DB_PATH`, `DATABASE_URL` – SQLite path or PostgreSQL URL (`postgresql+psycopg://...`). Compose uses PostgreSQL.

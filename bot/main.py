@@ -23,11 +23,12 @@ async def main() -> None:
     cfg = load_config()
     db = init_database()
     services = build_services(db)
-    ctx = BotContext(services=services, admin_id=cfg.admin_id, config=cfg)
+    ctx = BotContext(services=services, config=cfg)
 
     bot = create_bot(ctx)
     dp = setup_dispatcher(ctx)
-    await configure_bot_commands(bot, cfg.admin_id)
+    admin_ids = await asyncio.to_thread(services.users.list_admin_ids)
+    await configure_bot_commands(bot, admin_ids)
     await services.player.start()
 
     background_tasks = start_bot_background_tasks(bot, ctx)

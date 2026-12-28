@@ -50,7 +50,6 @@ class Plugin:
             cfg.spotify_client_id, cfg.spotify_client_secret
         )
         self._max_tracks_per_user = 0
-        self._admin_id = int(self._ctx.admin_id)
         self._timeouts = StateTimeoutRegistry()
         self._scheduler_task: asyncio.Task[None] | None = None
 
@@ -89,8 +88,7 @@ class Plugin:
         register_admin_handlers(
             router,
             settings=self._settings,
-            admin_id=self._admin_id,
             fallback_max_tracks=self._max_tracks_per_user,
-            tracks=self._tracks,
+            admin=self._ctx.services.admin,
             users=self._ctx.services.users,
         )

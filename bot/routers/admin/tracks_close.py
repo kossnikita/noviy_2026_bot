@@ -97,7 +97,7 @@ def register_tracks_close_handlers(
 
     @router.message(Command("tracks_close"), F.chat.type == ChatType.PRIVATE)
     async def tracks_close(message: Message, state: FSMContext) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if settings is None:
@@ -143,7 +143,10 @@ def register_tracks_close_handlers(
         delta = int(close_ts - int(now_utc.timestamp()))
         if close_dt <= now_utc:
             await asyncio.to_thread(settings.set_tracks_close, None)
-            logger.info("Tracks close disabled by admin_id=%s", deps.admin_id)
+            logger.info(
+                "Tracks close disabled by admin_id=%s",
+                message.from_user.id if message.from_user else 0,
+            )
             await message.reply("Ок, изменение треков теперь открыто всегда.")
         else:
             await message.reply(
@@ -159,7 +162,7 @@ def register_tracks_close_handlers(
     async def tracks_admin_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         await state.clear()
@@ -169,7 +172,7 @@ def register_tracks_close_handlers(
     async def tracks_limit_preset(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None:
@@ -194,7 +197,7 @@ def register_tracks_close_handlers(
     async def tracks_duration_preset(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None:
@@ -218,7 +221,7 @@ def register_tracks_close_handlers(
         logger.info(
             "Max track duration set to %ss by admin_id=%s",
             seconds,
-            deps.admin_id,
+            cb.from_user.id if cb.from_user else 0,
         )
         await _show_tracks_card(
             cb, bot, answer_text="Длительность обновлена"
@@ -228,7 +231,7 @@ def register_tracks_close_handlers(
     async def tracks_duration_custom(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None or cb.message is None:
@@ -254,7 +257,7 @@ def register_tracks_close_handlers(
     async def tracks_duration_input(
         message: Message, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         if message.text and message.text.startswith("/"):
             await state.clear()
@@ -288,7 +291,7 @@ def register_tracks_close_handlers(
         logger.info(
             "Max track duration set to %sms by admin_id=%s",
             duration_ms,
-            deps.admin_id,
+            message.from_user.id if message.from_user else 0,
         )
         dash = await load_dashboard_state(deps)
         await edit_or_send_card(
@@ -303,7 +306,7 @@ def register_tracks_close_handlers(
     async def tracks_limit_custom(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None or cb.message is None:
@@ -329,7 +332,7 @@ def register_tracks_close_handlers(
     async def tracks_limit_input(
         message: Message, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         if message.text and message.text.startswith("/"):
             await state.clear()
@@ -375,7 +378,7 @@ def register_tracks_close_handlers(
     async def tracks_close_set_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None or cb.message is None:
@@ -402,7 +405,7 @@ def register_tracks_close_handlers(
     async def tracks_close_input(
         message: Message, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         if message.text and message.text.startswith("/"):
             await state.clear()
@@ -462,7 +465,7 @@ def register_tracks_close_handlers(
     async def tracks_close_clear_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None:
@@ -472,14 +475,17 @@ def register_tracks_close_handlers(
             return
         await state.clear()
         await asyncio.to_thread(settings.set_tracks_close, None)
-        logger.info("Tracks close cleared by admin_id=%s", deps.admin_id)
+        logger.info(
+            "Tracks close cleared by admin_id=%s",
+            cb.from_user.id if cb.from_user else 0,
+        )
         await _show_tracks_card(cb, bot, answer_text="Закрытие отключено")
 
     @router.callback_query(F.data == "tracks:close:cancel")
     async def tracks_close_cancel(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         await state.clear()
@@ -489,7 +495,7 @@ def register_tracks_close_handlers(
     async def tracks_close_confirm(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if settings is None:
@@ -510,6 +516,6 @@ def register_tracks_close_handlers(
         logger.info(
             "Tracks close time set close_ts=%s by admin_id=%s",
             close_ts,
-            deps.admin_id,
+            cb.from_user.id if cb.from_user else 0,
         )
         await _show_tracks_card(cb, bot, answer_text="Сохранено")

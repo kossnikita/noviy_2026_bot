@@ -189,6 +189,15 @@ async def test_start_help_and_menu_offer_clear_navigation(
 ):
     bot, session = bot_and_session
     services = build_services(db)
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     router = setup_common_router(
         services.users,
         admin_id,
@@ -292,6 +301,15 @@ async def test_admin_notification_escapes_user_name(
 ):
     bot, session = bot_and_session
     services = build_services(db)
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     router = setup_common_router(
         services.users,
         admin_id,
@@ -322,3 +340,158 @@ async def test_admin_notification_escapes_user_name(
     assert admin_msgs
     assert "A &amp; B" in admin_msgs[-1]
     assert "a&lt;b" in admin_msgs[-1]
+
+
+@pytest.mark.asyncio
+async def test_start_bootstraps_admin_id_and_restores_flag(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    router = setup_common_router(
+        services.users,
+        admin_id,
+        services.settings,
+        services.blacklist,
+    )
+    dp = Dispatcher()
+    dp.message.middleware(RegistrationRequiredMiddleware(services.users))
+    dp.include_router(router)
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=40,
+            chat_id=admin_id,
+            user_id=admin_id,
+            text="/start",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    assert services.users.is_admin(admin_id) is True
+    start_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == admin_id
+    ][-1]
+    start_cb = [
+        b.callback_data
+        for row in start_msg.reply_markup.inline_keyboard
+        for b in row
+    ]
+    assert "admin:menu" in start_cb
+
+    services.users.update_user(admin_id, is_admin=False)
+    assert services.users.is_admin(admin_id) is False
+
+    session.requests.clear()
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=41,
+            chat_id=admin_id,
+            user_id=admin_id,
+            text="/help",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    help_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == admin_id
+    ][-1]
+    assert "Команды администратора" not in help_msg.text
+
+    # Any /start from ADMIN_ID restores is_admin=True.
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=42,
+            chat_id=admin_id,
+            user_id=admin_id,
+            text="/start",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    assert services.users.is_admin(admin_id) is True
+
+    # A regular user is not promoted.
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=43,
+            chat_id=555,
+            user_id=555,
+            text="/start",
+            username="regular",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    assert services.users.is_admin(555) is False
+
+
+@pytest.mark.asyncio
+async def test_is_admin_user_gets_admin_menu_without_admin_id(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    services.users.create_user(
+        user_id=777,
+        username="helper",
+        first_name="Helper",
+        last_name=None,
+        is_admin=True,
+        is_blacklisted=False,
+    )
+    router = setup_common_router(
+        services.users,
+        admin_id,
+        services.settings,
+        services.blacklist,
+    )
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=50,
+            chat_id=777,
+            user_id=777,
+            text="/help",
+            username="helper",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    help_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage) and r.method.chat_id == 777
+    ][-1]
+    assert "Команды администратора" in help_msg.text
+
+    await dp.feed_update(
+        bot,
+        _update_with_message(
+            update_id=51,
+            chat_id=777,
+            user_id=777,
+            text="/menu",
+            username="helper",
+            chat_type=ChatType.PRIVATE.value,
+        ),
+    )
+    menu_msg = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage) and r.method.chat_id == 777
+    ][-1]
+    menu_cb = [
+        b.callback_data
+        for row in menu_msg.reply_markup.inline_keyboard
+        for b in row
+    ]
+    assert "admin:menu" in menu_cb

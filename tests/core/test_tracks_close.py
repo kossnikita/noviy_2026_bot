@@ -11,6 +11,8 @@ from bot.plugins.system.tracks.tracks_closure import (
     process_tracks_close_jobs,
 )
 from core.context import build_services
+from core.errors import ServiceError
+from core.services import TrackSettingsPatch
 
 
 def test_tracks_close_schedule_window_and_cancel_stale_jobs(file_db):
@@ -144,3 +146,60 @@ async def test_tracks_close_worker_sends_and_cancels_stale_jobs(file_db):
     stale = services.outbox.get_by_dedup("manual-stale")
     assert stale is not None
     assert stale.status == "cancelled"
+
+
+def test_track_settings_snapshot_and_patch_validation(file_db):
+    services = build_services(file_db)
+    settings = services.settings
+    now_ts = int(time.time())
+    close_ts = now_ts + 600
+
+    initial = settings.get_track_settings(
+        fallback_max_tracks=7, now_ts=now_ts
+    )
+    assert initial.max_tracks_per_user == 7
+    assert initial.max_track_duration_ms > 0
+    assert initial.tracks_close_at_ts is None
+    assert initial.tracks_closed is False
+
+    updated = settings.apply_track_settings(
+        TrackSettingsPatch(
+            max_tracks_per_user=2,
+            max_track_duration_ms=180000,
+            tracks_close_at_ts=close_ts,
+        ),
+        now_ts=now_ts,
+    )
+    assert updated.max_tracks_per_user == 2
+    assert updated.max_track_duration_ms == 180000
+    assert updated.tracks_close_at_ts == close_ts
+    assert updated.tracks_closed is False
+    closed = settings.get_track_settings(now_ts=close_ts)
+    assert closed.tracks_closed is True
+
+    partial = settings.apply_track_settings(
+        TrackSettingsPatch(max_tracks_per_user=0), now_ts=now_ts
+    )
+    assert partial.max_tracks_per_user == 0
+    assert partial.max_track_duration_ms == 180000
+    assert partial.tracks_close_at_ts == close_ts
+
+    cleared = settings.apply_track_settings(
+        TrackSettingsPatch(tracks_close_at_ts=None), now_ts=close_ts
+    )
+    assert cleared.tracks_close_at_ts is None
+    assert cleared.tracks_closed is False
+    assert cleared.max_tracks_per_user == 0
+
+    with pytest.raises(ServiceError):
+        settings.apply_track_settings(
+            TrackSettingsPatch(max_tracks_per_user=-1)
+        )
+    with pytest.raises(ServiceError):
+        settings.apply_track_settings(
+            TrackSettingsPatch(max_track_duration_ms=0)
+        )
+    with pytest.raises(ServiceError):
+        settings.apply_track_settings(
+            TrackSettingsPatch(tracks_close_at_ts=0)
+        )

@@ -48,9 +48,17 @@ def _callback_update(
 
 def _setup(db, admin_id: int):
     services = build_services(db)
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     ctx = BotContext(
         services=services,
-        admin_id=admin_id,
         config=Config(bot_token="42:TEST", admin_id=admin_id),
     )
     plugin = Plugin(ctx)

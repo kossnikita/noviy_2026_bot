@@ -62,7 +62,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
 
     @router.message(Command("admin"), F.chat.type == ChatType.PRIVATE)
     async def admin_panel(message: Message, state: FSMContext) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         dash = await load_dashboard_state(deps)
@@ -79,7 +79,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def dashboard_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         await state.clear()
@@ -93,7 +93,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def toggle_users_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if deps.settings is None:
@@ -122,7 +122,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def toggle_guest_features_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if deps.settings is None:
@@ -149,7 +149,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def announce_start_cb(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         if cb.message is None:
@@ -181,7 +181,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def announce_content(
         message: Message, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         if message.text and message.text.startswith("/"):
             await state.clear()
@@ -227,7 +227,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def announce_confirm(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         data = await state.get_data()
@@ -243,7 +243,9 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
         await safe_answer(cb, "Отправляю…")
         await state.clear()
         admin_chat_id = (
-            int(cb.message.chat.id) if cb.message else int(deps.admin_id)
+            int(cb.message.chat.id)
+            if cb.message
+            else int(cb.from_user.id) if cb.from_user else 0
         )
         chat_ids = await asyncio.to_thread(deps.chats.group_chat_ids)
         if card is not None:
@@ -304,7 +306,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def announce_retry(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         data = await state.get_data()
@@ -356,7 +358,9 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
             [btn("⬅️ В админ-панель", callback_data=ADMIN_MENU_CB)]
         )
         admin_chat_id = (
-            int(cb.message.chat.id) if cb.message else int(deps.admin_id)
+            int(cb.message.chat.id)
+            if cb.message
+            else int(cb.from_user.id) if cb.from_user else 0
         )
         await edit_or_send_card(
             bot,
@@ -370,7 +374,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def announce_cancel(
         cb: CallbackQuery, state: FSMContext, bot: Bot
     ) -> None:
-        if not is_admin_callback(cb, deps.admin_id):
+        if not await is_admin_callback(cb, deps.users):
             await safe_answer(cb, "Недостаточно прав", show_alert=True)
             return
         await state.clear()
@@ -393,7 +397,7 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
         ),
     )
     async def announce(message: Message, state: FSMContext, bot: Bot) -> None:
-        if not is_admin_message(message, deps.admin_id):
+        if not await is_admin_message(message, deps.users):
             return
         await state.clear()
         if not message.text:

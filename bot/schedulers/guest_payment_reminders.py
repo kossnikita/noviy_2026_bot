@@ -8,7 +8,7 @@ from typing import Any, Iterable, Optional
 from aiogram import Bot
 
 from bot.config import Config
-from bot.plugins.system.guest_payments.fee import (
+from core.services.guest_payments import (
     FeeConfigError,
     parse_fee_config,
 )
@@ -118,7 +118,6 @@ def build_reminder_messages(users: Iterable[Any]) -> list[str]:
 def maybe_schedule_due_reminders(
     *,
     services: Services,
-    admin_id: int,
     now_utc: datetime,
     tz_name: str,
     target_time: str,
@@ -137,7 +136,7 @@ def maybe_schedule_due_reminders(
     )
     if last_date == local_date:
         return 0
-    users = services.guest_payments.list_all_unpaid_users(admin_id)
+    users = services.guest_payments.list_all_unpaid_users()
     chat_ids = services.chats.group_chat_ids()
     messages = build_reminder_messages(users)
     created = 0
@@ -308,7 +307,6 @@ async def run_guest_payment_reminders(
         target_time,
         config.event_timezone,
     )
-    admin_id = int(config.admin_id)
     tz_name = config.event_timezone
     while True:
         try:
@@ -316,7 +314,6 @@ async def run_guest_payment_reminders(
             created = await asyncio.to_thread(
                 maybe_schedule_due_reminders,
                 services=services,
-                admin_id=admin_id,
                 now_utc=now_utc,
                 tz_name=tz_name,
                 target_time=target_time,

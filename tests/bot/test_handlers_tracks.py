@@ -38,7 +38,6 @@ async def test_tracks_plugin_track_and_mytracks_handlers(
     services = build_services(db)
     ctx = BotContext(
         services=services,
-        admin_id=admin_id,
         config=Config(bot_token="42:TEST", admin_id=admin_id),
     )
     plugin = Plugin(ctx)
@@ -82,9 +81,17 @@ async def test_tracks_list_admin_only_shows_track_author_and_time(
     )
     ctx = BotContext(
         services=services,
-        admin_id=admin_id,
         config=Config(bot_token="42:TEST", admin_id=admin_id),
     )
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     plugin = Plugin(ctx)
     dp = Dispatcher()
     admin_router = Router()

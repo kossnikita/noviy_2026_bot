@@ -15,8 +15,17 @@ from core.models import Photo
 
 def _ctx(db, admin_id: int) -> BotContext:
     services = build_services(db)
+    if not services.users.exists(admin_id):
+        services.users.create_user(
+            user_id=admin_id,
+            username="admin",
+            first_name="Admin",
+            last_name=None,
+            is_admin=True,
+            is_blacklisted=False,
+        )
     cfg = Config(bot_token="42:TEST", admin_id=admin_id)
-    return BotContext(services=services, admin_id=admin_id, config=cfg)
+    return BotContext(services=services, config=cfg)
 
 
 def _update(
@@ -558,6 +567,48 @@ async def test_admin_commands_ignored_for_non_admin(
     )
     assert _events(services) == []
     assert _sent_texts(session) == []
+
+
+@pytest.mark.asyncio
+async def test_admin_id_without_flag_is_denied_until_flag_set(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    _plugin, dp = _plugin_dispatcher(ctx)
+    services = ctx.services
+    services.users.update_user(admin_id, is_admin=False)
+
+    await dp.feed_update(
+        bot,
+        _update(
+            update_id=1,
+            text="/black",
+            user_id=admin_id,
+            chat_type="private",
+            chat_id=admin_id,
+            username="owner",
+            first_name="Owner",
+        ),
+    )
+    assert services.td.get_state()["blackout"] is False
+    assert _events(services) == []
+
+    services.users.update_user(admin_id, is_admin=True)
+    await dp.feed_update(
+        bot,
+        _update(
+            update_id=2,
+            text="/black",
+            user_id=admin_id,
+            chat_type="private",
+            chat_id=admin_id,
+            username="owner",
+            first_name="Owner",
+        ),
+    )
+    assert services.td.get_state()["blackout"] is True
+    assert _sent_texts(session) or _events(services)
 
 
 @pytest.mark.asyncio

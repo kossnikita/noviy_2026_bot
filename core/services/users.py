@@ -50,6 +50,8 @@ class UserService:
                 existing.first_name = first_name
                 existing.last_name = last_name
                 existing.last_active = utcnow()
+                if is_admin and not existing.is_admin:
+                    existing.is_admin = True
                 return "exists"
 
             if norm and s.get(Blacklist, norm) is not None:
@@ -223,6 +225,20 @@ class UserService:
     def get(self, user_id: int) -> Optional[User]:
         with self.db.session() as s:
             return s.get(User, int(user_id))
+
+    def is_admin(self, user_id: int) -> bool:
+        with self.db.session() as s:
+            user = s.get(User, int(user_id))
+            return bool(user is not None and user.is_admin)
+
+    def list_admin_ids(self) -> list[int]:
+        with self.db.session() as s:
+            stmt = (
+                select(User.id)
+                .where(User.is_admin.is_(True))
+                .order_by(User.id)
+            )
+            return [int(uid) for uid in s.scalars(stmt)]
 
     def list_users(self, limit: int = 100, offset: int = 0) -> list[User]:
         with self.db.session() as s:
