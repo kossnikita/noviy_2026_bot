@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 
-from api.db_sa import Prize, PrizeWin
+from core.models import Prize, PrizeWin
 from core.context import build_services
 from core.services import ServiceError
 
@@ -57,9 +57,6 @@ def test_profile_updates_do_not_overwrite_flags(file_db):
         last_name=None,
         is_admin=True,
         is_blacklisted=True,
-    )
-    services.users.upsert_user(
-        77, "admin2", "A2", "B", is_admin=False, is_blacklisted=False
     )
     services.users.update_profile(77, "admin3", "A3", "C")
     services.users.touch_activity(77)

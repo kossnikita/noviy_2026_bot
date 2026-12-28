@@ -8,14 +8,13 @@ from core.db import Db
 from core.services import TracksService
 
 from .broadcast import PlayerBroadcastHub
-from .compat import PlayerServiceCompatMixin
 from .spotify import SpotifyCoordinator
 from .state import PlayerState
 
 logger = logging.getLogger("player")
 
 
-class PlayerService(PlayerServiceCompatMixin):
+class PlayerService:
     """Shared player controller used by FastAPI, WebSocket and the bot.
 
     State changes are protected by a short ``asyncio.Lock``. Network operations

@@ -14,7 +14,7 @@ escape_js_string() {
 : "${PHOTO_DISPLAY_MS:=10000}"
 : "${QUEUE_POLL_INTERVAL_MS:=2000}"
 
-WS_TOKEN_MODE_COMPUTED="${WS_MODE:-${WS_AUTH_MODE:-${WS_TOKEN_MODE:-none}}}"
+: "${WS_TOKEN_MODE:=none}"
 
 if [ -z "${OVERLAY_API_TOKEN:-}" ]; then
   echo "[entrypoint] warn: OVERLAY_API_TOKEN is empty; overlay API requests may fail" >&2
@@ -29,7 +29,7 @@ window.__NOVIY_OVERLAY__ = Object.assign(window.__NOVIY_OVERLAY__ || {}, {
   PHOTO_POLL_INTERVAL_MS: ${PHOTO_POLL_INTERVAL_MS},
   PHOTO_DISPLAY_MS: ${PHOTO_DISPLAY_MS},
   QUEUE_POLL_INTERVAL_MS: ${QUEUE_POLL_INTERVAL_MS},
-  WS_TOKEN_MODE: "$(escape_js_string "${WS_TOKEN_MODE_COMPUTED}")"
+  WS_TOKEN_MODE: "$(escape_js_string "${WS_TOKEN_MODE}")"
 });
 EOF
 

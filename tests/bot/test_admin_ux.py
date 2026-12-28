@@ -90,7 +90,9 @@ def _last_sent_message_id(session, chat_id: int) -> int:
     raise AssertionError("No SendMessage found")
 
 
-def _dispatcher(services, admin_id: int) -> Dispatcher:
+def _dispatcher(
+    services, admin_id: int, *, mini_app_url: str = ""
+) -> Dispatcher:
     if not services.users.exists(admin_id):
         services.users.create_user(
             user_id=admin_id,
@@ -107,10 +109,69 @@ def _dispatcher(services, admin_id: int) -> Dispatcher:
         services.settings,
         admin_service=services.admin,
         timezone_name="Europe/Moscow",
+        mini_app_url=mini_app_url,
     )
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
     return dp
+
+
+@pytest.mark.asyncio
+async def test_admin_panel_shows_mini_app_web_app_button(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    dp = _dispatcher(
+        services,
+        admin_id,
+        mini_app_url="https://party.example.com/miniapp/",
+    )
+
+    await dp.feed_update(
+        bot,
+        _message_update(
+            1, chat_id=600, user_id=admin_id, text="/admin"
+        ),
+    )
+    dash = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 600
+    ][-1]
+    buttons = _buttons(dash.reply_markup)
+    web_buttons = [b for b in buttons if b.web_app is not None]
+    assert len(web_buttons) == 1
+    assert web_buttons[0].web_app.url == (
+        "https://party.example.com/miniapp/"
+    )
+    cbs = [b.callback_data for b in buttons if b.callback_data]
+    assert "admin:toggle_users" in cbs
+
+
+@pytest.mark.asyncio
+async def test_admin_panel_hides_mini_app_button_without_url(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    services = build_services(db)
+    dp = _dispatcher(services, admin_id)
+
+    await dp.feed_update(
+        bot,
+        _message_update(
+            1, chat_id=600, user_id=admin_id, text="/admin"
+        ),
+    )
+    dash = [
+        r.method
+        for r in session.requests
+        if isinstance(r.method, SendMessage)
+        and r.method.chat_id == 600
+    ][-1]
+    buttons = _buttons(dash.reply_markup)
+    assert all(b.web_app is None for b in buttons)
 
 
 def test_parse_close_time_uses_event_timezone():
@@ -353,7 +414,7 @@ async def test_announce_panel_preview_confirm_and_copy_message(
 
 
 @pytest.mark.asyncio
-async def test_legacy_announce_escapes_html_and_reports(
+async def test_announce_escapes_html_and_reports(
     db, bot_and_session, admin_id
 ):
     bot, session = bot_and_session

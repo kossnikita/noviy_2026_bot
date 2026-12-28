@@ -3,7 +3,8 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from api.db_sa import ApiToken, Base, create_db
+from core.db import create_db
+from core.models import ApiToken, Base
 
 
 def _client() -> TestClient:
@@ -178,43 +179,15 @@ def test_voucher_code_reuse_prefers_available_vouchers():
     # So let's test the reuse of exhausted vouchers
 
 
-def test_exhausted_voucher_code_reuse():
-    """Test that exhausted voucher codes can be reused as last resort"""
-    c = _client()
-
-    # Create and exhaust a voucher
-    r1 = c.post("/slot/voucher", json={"user_id": 601, "total_games": 1})
-    v1 = r1.json()
-    v1_id = v1["id"]
-    c.put(f"/slot/voucher/{v1_id}/play")
-
-    # Now v1 is exhausted. According to logic, it can be reused
-    # when we create a new voucher via get_or_create_voucher_by_user
-    # Let me check the creation logic more carefully
-
-    # The _issue_voucher_for_user function now:
-    # 1. Looks for available vouchers with games (user_id IS NULL and use_count < total_games)
-    # 2. Looks for exhausted vouchers (use_count >= total_games)
-    # 3. Creates new code
-
-    # So to test reuse, I need to understand when user_id becomes NULL
-    # Looking at the code, user_id is set when voucher is issued
-    # The old mark_voucher_used set user_id to NULL, but new logic doesn't
-
-    # Let me adjust the test based on actual logic
-
-
-def test_play_game_via_deprecated_endpoint():
-    """Test that deprecated /vouchers/used endpoint is no longer usable"""
+def test_removed_voucher_used_endpoint_returns_404():
     c = _client()
 
     r = c.post("/slot/voucher", json={"user_id": 700, "total_games": 2})
     v = r.json()
     code = v["code"]
 
-    # Use deprecated endpoint
     r2 = c.post("/slot/voucher/used", json={"code": code})
-    assert r2.status_code == 410
+    assert r2.status_code == 404
 
 
 def test_create_voucher_default_total_games():

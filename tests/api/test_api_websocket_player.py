@@ -5,7 +5,8 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from api.db_sa import ApiToken, Base, SpotifyTrack, create_db
+from core.db import create_db
+from core.models import ApiToken, Base, SpotifyTrack
 
 
 def _client_with_tracks() -> TestClient:

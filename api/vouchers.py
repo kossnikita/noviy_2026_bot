@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 
 from api.deps import ServicesDep
-from api.schemas import VoucherCreate, VoucherOut, VoucherUse
+from api.schemas import VoucherCreate, VoucherOut
 
 router = APIRouter(prefix="/slot/voucher", tags=["slot", "voucher"])
 
@@ -69,14 +69,3 @@ def play_game(voucher_id: int, services: ServicesDep) -> VoucherOut:
     """
     v = services.vouchers.play_game(voucher_id)
     return VoucherOut.model_validate(v)
-
-
-@router.post("/used", response_model=VoucherOut)
-def mark_voucher_used(payload: VoucherUse) -> VoucherOut:
-    """
-    DEPRECATED: Use PUT /{voucher_id}/play instead.
-    This endpoint is kept for backwards compatibility.
-    """
-    raise HTTPException(
-        status_code=410, detail="Deprecated: use PUT /{voucher_id}/play"
-    )

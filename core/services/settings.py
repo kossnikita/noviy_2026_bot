@@ -111,18 +111,14 @@ class SettingsService:
         return new
 
     def is_guest_features_enabled(self) -> bool:
-        raw = self.get(SettingKey.GUEST_FEATURES_ENABLED, None)
-        if raw is None:
-            raw = self.get("media_import_enabled", "1")
+        raw = self.get(SettingKey.GUEST_FEATURES_ENABLED, "1")
         return str(raw or "1").strip() != "0"
 
     def toggle_guest_features(self) -> str:
         def _impl(s: Session) -> str:
             cur = setting_value(
-                s, SettingKey.GUEST_FEATURES_ENABLED, None
-            )
-            if cur is None:
-                cur = setting_value(s, "media_import_enabled", "1") or "1"
+                s, SettingKey.GUEST_FEATURES_ENABLED, "1"
+            ) or "1"
             new = "0" if str(cur).strip() == "1" else "1"
             upsert_setting(s, SettingKey.GUEST_FEATURES_ENABLED, new)
             return new
@@ -132,13 +128,6 @@ class SettingsService:
         )
         logger.info("Toggled guest_features_enabled to %s", new)
         return new
-
-    # Backward-compatible aliases for the previous media-only setting name.
-    def is_media_import_enabled(self) -> bool:
-        return self.is_guest_features_enabled()
-
-    def toggle_media_import(self) -> str:
-        return self.toggle_guest_features()
 
     def get_max_tracks_per_user(self, fallback: int = 3) -> int:
         raw = (

@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 
-from api.db_sa import Prize, PrizeWin
+from core.models import Prize, PrizeWin
 from api.deps import ServicesDep
 from api.schemas import (
     CountOut,
@@ -93,31 +93,9 @@ async def _broadcast_slot_win_bg(app, win_data: dict) -> None:
     """Background task to broadcast slot win via the main event loop queue."""
     try:
         player = app.state.player
-        if hasattr(player, "broadcast_slot_win"):
-            await player.broadcast_slot_win(win_data)
-        else:  # pragma: no cover - legacy controller fallback
-            await _broadcast_slot_win_async(player, win_data)
+        await player.broadcast_slot_win(win_data)
     except Exception as e:
         logger.warning("Failed to broadcast slot win: %s", e)
-
-
-async def _broadcast_slot_win_async(ctrl, win_data: dict) -> None:
-    """Direct async broadcast helper (kept for tests/legacy callers)."""
-    payload = {"type": "slot_win", **win_data}
-    dead = []
-    for ws in list(ctrl.clients):
-        try:
-            await ws.send_json(payload)
-        except Exception:
-            dead.append(ws)
-    for ws in dead:
-        ctrl.clients.discard(ws)
-        remove = getattr(ctrl, "_remove_client_nowait", None)
-        if callable(remove):
-            try:
-                remove(ws)
-            except Exception:
-                pass
 
 
 @router.get("/prize", response_model=list[PrizeOut])

@@ -3,7 +3,8 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from api.db_sa import ApiToken, Base, create_db
+from core.db import create_db
+from core.models import ApiToken, Base
 
 
 def _client() -> TestClient:

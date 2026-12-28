@@ -5,7 +5,7 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from api.app import create_app
-from api.db_sa import ApiToken
+from core.models import ApiToken
 
 
 def _client(db):

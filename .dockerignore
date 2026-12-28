@@ -13,3 +13,6 @@ tests
 scripts
 api/overlay/node_modules
 api/overlay/dist
+api/miniapp/node_modules
+api/miniapp/.svelte-kit
+api/miniapp/build

@@ -184,10 +184,6 @@ class VoucherCreate(BaseModel):
     total_games: int = 1
 
 
-class VoucherUse(BaseModel):
-    code: str
-
-
 class VoucherOut(_ORM):
     id: int
     code: str
@@ -254,3 +250,51 @@ class PhotoOut(_ORM):
     person: Optional[str] = None
     removed_at: Optional[datetime] = None
     removed_reason: Optional[str] = None
+
+
+# ---- Mini App ----
+
+
+class MiniAppUserOut(BaseModel):
+    id: int
+    username: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    is_admin: bool = True
+
+
+class MiniAppTrackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    spotify_id: str
+    name: str
+    artist: str
+    url: Optional[str] = None
+    added_by: int
+    added_at: Optional[datetime] = None
+    author_username: Optional[str] = None
+    author_first_name: Optional[str] = None
+    author_last_name: Optional[str] = None
+    author_label: str
+
+
+class MiniAppTrackPage(BaseModel):
+    items: list[MiniAppTrackOut]
+    total: int
+
+
+class MiniAppTrackSettingsOut(BaseModel):
+    max_tracks_per_user: int
+    max_track_duration_ms: int
+    tracks_close_at_ts: Optional[int] = None
+    tracks_closed: bool
+    event_timezone: str
+
+
+class MiniAppTrackSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_tracks_per_user: Optional[int] = None
+    max_track_duration_ms: Optional[int] = None
+    tracks_close_at_ts: Optional[int] = None

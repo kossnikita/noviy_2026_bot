@@ -80,6 +80,7 @@ def setup_dispatcher(ctx: BotContext) -> Dispatcher:
         services.settings,
         admin_service=services.admin,
         timezone_name=event_timezone,
+        mini_app_url=config.mini_app_url,
     )
     group_router = setup_group_router(services.chats, services.users)
     unknown_router = setup_unknown_commands_router()

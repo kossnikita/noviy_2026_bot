@@ -87,6 +87,7 @@ def test_admin_list_tracks_order_pagination_and_author_labels(db):
         rows["sp-1"].added_at = datetime(2026, 1, 1, 10, 0, 0)
         rows["sp-2"].added_at = datetime(2026, 1, 2, 10, 0, 0)
         rows["sp-3"].added_at = datetime(2026, 1, 3, 10, 0, 0)
+        s.commit()
 
     page = services.admin.list_tracks(limit=2, offset=0, order="desc")
     assert page.total == 3

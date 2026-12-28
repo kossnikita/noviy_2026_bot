@@ -27,6 +27,7 @@ def setup_admin_router(
     admin_service: Optional[AdminService] = None,
     timezone_name: str = "UTC",
     fallback_max_tracks: int = 0,
+    mini_app_url: str = "",
 ) -> Router:
     router = Router(name="admin")
     resolved_admin = admin_service or AdminService(
@@ -40,6 +41,7 @@ def setup_admin_router(
         admin=resolved_admin,
         timezone_name=(timezone_name or "UTC").strip() or "UTC",
         fallback_max_tracks=int(fallback_max_tracks),
+        mini_app_url=(mini_app_url or "").strip(),
     )
     register_panel_handlers(router, deps=deps)
     register_blacklist_handlers(router, deps=deps)

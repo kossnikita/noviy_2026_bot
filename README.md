@@ -2,7 +2,7 @@
 
 Modular Telegram bot for party contests with admin panel and drop-in contest plugins.
 
-The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a single Python process (`core.runtime`) and share one database through the `core/` layer. Nginx is the only additional process in the container and serves the overlay and uploaded photos.
+The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a single Python process (`core.runtime`) and share one database through the `core/` layer. Nginx is the only additional process in the container and serves the overlay, DJ pads page, admin Mini App and uploaded photos.
 
 ## Features
 
@@ -33,7 +33,8 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
     - `TELEGRAM_LOCAL_DATA_DIR` – shared directory where the local Bot API stores downloaded files (default: `/app/data/telegram-bot-api`)
     - `STORAGE_BACKEND` – `local` (default, serves processed media from `/img/`) or `s3` (Garage/S3-compatible; configure `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX`, `S3_PRESIGN_TTL_SECONDS` (presigned GET URL TTL, default `86400`)
     - `PHOTOS_DIR` – local storage directory for processed media (default: `/app/data/img`)
-    - `PUBLIC_BASE_URL` – absolute HTTPS base URL for `media.new` links (`<PUBLIC_BASE_URL>/media/<id>.<ext>`); served by nginx from `/media/`
+    - `PUBLIC_BASE_URL` – absolute HTTPS base URL for `media.new` links (`<PUBLIC_BASE_URL>/media/<id>.<ext>`) and the default admin Mini App URL (`<PUBLIC_BASE_URL>/miniapp/`); served by nginx from `/media/`
+    - `MINI_APP_URL` – optional explicit HTTPS URL for the admin Mini App; if unset, derived from `PUBLIC_BASE_URL`; if no HTTPS URL is configured, the bot hides the Mini App button in `/admin`
 
     API requests must include a token:
     - `Authorization: Bearer <BOT_API_TOKEN>` (recommended)
@@ -96,6 +97,20 @@ The Telegram bot, FastAPI backend, OBS overlay API and WebSocket player run in a
 Track requests (`/track`, `/mytracks`) work only in private chat with the bot.
 Admin panel, player controls and other admin commands are available to every user with `users.is_admin=True` (including the bootstrap admin from `ADMIN_ID`).
 
+## Admin Mini App
+
+Administrators (`users.is_admin=True`) can open the Mini App from the «Открыть Mini App» button in `/admin`. It is served at `/miniapp/` and authenticated by Telegram WebApp `initData` (validated server-side with `BOT_TOKEN`); the app currently shows the track list and track settings. API routes live under `/api/miniapp/` and require the `X-Telegram-Init-Data` header.
+
+Frontend sources are in `api/miniapp/` (SvelteKit SPA, built to static files; Node is only needed for build):
+
+```bash
+cd api/miniapp
+npm ci
+npm test
+npm run check
+npm run build
+```
+
 ## Extending with Contests
 
 Drop a new plugin under `bot/plugins/contests/<your_plugin>/plugin.py` that exports a `Plugin` implementing the `ContestPlugin` protocol.
@@ -108,6 +123,7 @@ See: `bot/plugins/contests/sample_quiz/` for a minimal example.
 ## Notes
 
 - Python 3.15 is required (`requires-python = ">=3.15"`, Docker images use `python:3.15-slim`).
+- Node.js 26 LTS is required for frontend builds (`.node-version`, Docker builder stages use `node:26-alpine`); runtime containers do not include Node.
 - Python dependencies are managed with `uv`: `pyproject.toml` and `uv.lock` replace `requirements.txt`.
   Run `uv sync` to install all groups, then `uv run pytest -q` for tests.
 - This project uses `aiogram` v3 API.

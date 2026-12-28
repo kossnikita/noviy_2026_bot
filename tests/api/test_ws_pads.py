@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import api.ws_pads as ws_pads_module
 from api.app import create_app
-from api.db_sa import ApiToken
+from core.models import ApiToken
 from api.pads_hub import TD_QUEUE_SIZE, PadsHub
 from api.ws_pads import RateLimiter, parse_message
 from core.context import build_services

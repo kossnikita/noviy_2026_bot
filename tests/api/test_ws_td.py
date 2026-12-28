@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from api.app import create_app
-from api.db_sa import ApiToken
+from core.models import ApiToken
 from api.ws_td import TdWsManager
 import api.ws_td as ws_td_module
 from core.context import build_services

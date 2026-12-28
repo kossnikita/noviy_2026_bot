@@ -14,6 +14,7 @@ DEFAULT_TELEGRAM_API_BASE_URL = "http://telegram-bot-api:8081"
 class Config:
     bot_token: str
     admin_id: int
+    mini_app_url: str = ""
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
     event_timezone: str = "UTC"
@@ -24,6 +25,16 @@ class Config:
     guest_fee_reminder_time: str = ""
 
 
+def resolve_mini_app_url() -> str:
+    explicit = (get_env("MINI_APP_URL") or "").strip()
+    if explicit.startswith("https://") and len(explicit) > len("https://"):
+        return explicit
+    base = (get_env("PUBLIC_BASE_URL") or "").strip()
+    if base.startswith("https://") and len(base) > len("https://"):
+        return f"{base.rstrip('/')}/miniapp/"
+    return ""
+
+
 def load_config() -> Config:
     load_dotenv()
     token = get_env("BOT_TOKEN") or ""
@@ -32,6 +43,7 @@ def load_config() -> Config:
     return Config(
         bot_token=token,
         admin_id=admin_id,
+        mini_app_url=resolve_mini_app_url(),
         spotify_client_id=get_env("SPOTIFY_CLIENT_ID") or "",
         spotify_client_secret=get_env("SPOTIFY_CLIENT_SECRET") or "",
         event_timezone=(get_env("EVENT_TIMEZONE") or "UTC").strip()

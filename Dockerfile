@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS overlay_builder
+FROM node:26-alpine AS overlay_builder
 
 WORKDIR /overlay
 
-COPY api/overlay/package.json api/overlay/package-lock.json api/overlay/.npmrc /overlay/
+COPY api/overlay/package.json api/overlay/package-lock.json /overlay/
 RUN npm ci
 
 COPY api/overlay/ /overlay/
@@ -13,6 +13,21 @@ RUN npm run build
 
 # Smoke-check: ensure overlay artifact exists and is non-empty
 RUN test -s /overlay/dist/overlay.html
+
+
+FROM node:26-alpine AS miniapp_builder
+
+WORKDIR /miniapp
+
+COPY api/miniapp/package.json api/miniapp/package-lock.json /miniapp/
+RUN npm ci
+
+COPY api/miniapp/ /miniapp/
+
+RUN npm run build
+
+# Smoke-check: ensure Mini App fallback page exists and is non-empty
+RUN test -s /miniapp/build/index.html
 
 
 FROM python:3.15-slim AS python_builder
@@ -45,8 +60,8 @@ RUN apt-get update \
 
 RUN addgroup --gid 1000 appuser \
     && adduser --disabled-password --gecos '' --uid 1000 --gid 1000 appuser \
-    && mkdir -p /app/overlay \
-    && chown appuser:appuser /app /app/overlay
+    && mkdir -p /app/overlay /app/miniapp \
+    && chown appuser:appuser /app /app/overlay /app/miniapp
 
 COPY --chown=appuser:appuser --from=python_builder /app/.venv /app/.venv
 COPY --chown=appuser:appuser api/ /app/api
@@ -60,6 +75,9 @@ COPY --chown=appuser:appuser docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # OBS overlay (single-file HTML built by overlay_builder)
 COPY --chown=appuser:appuser --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
+
+# Admin Mini App (SvelteKit SPA static build)
+COPY --chown=appuser:appuser --from=miniapp_builder /miniapp/build /app/miniapp
 
 # DJ controller page (static, no build step)
 COPY --chown=appuser:appuser api/pads/ /app/pads

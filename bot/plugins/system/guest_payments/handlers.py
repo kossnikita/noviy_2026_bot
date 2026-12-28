@@ -2603,11 +2603,16 @@ class GuestPaymentsController:
             admin=self._services.admin,
             timezone_name=tz_name or "UTC",
             fallback_max_tracks=0,
+            mini_app_url=(
+                (config.mini_app_url or "").strip()
+                if config is not None
+                else ""
+            ),
         )
         try:
             dash_state = await load_dashboard_state(deps)
             text = dashboard_text(dash_state)
-            markup = dashboard_keyboard()
+            markup = dashboard_keyboard(deps.mini_app_url)
         except Exception:
             self._log.exception("Failed to load admin dashboard state")
             await safe_answer(

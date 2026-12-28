@@ -42,8 +42,21 @@ def _plugin_rows() -> list[list]:
     return rows
 
 
-def build_admin_menu_keyboard() -> InlineKeyboardMarkup:
-    rows = [
+def build_admin_menu_keyboard(
+    mini_app_url: str = "",
+) -> InlineKeyboardMarkup:
+    rows: list[list] = []
+    if (mini_app_url or "").strip():
+        rows.append(
+            [
+                btn(
+                    "🖥 Открыть Mini App",
+                    web_app=mini_app_url.strip(),
+                    style="primary",
+                )
+            ]
+        )
+    rows.append(
         [
             btn(
                 "🔄 Обновить",
@@ -52,7 +65,7 @@ def build_admin_menu_keyboard() -> InlineKeyboardMarkup:
             ),
             btn("📢 Рассылка", callback_data=ADMIN_ANNOUNCE_CB),
         ]
-    ]
+    )
     rows.extend(_plugin_rows())
     rows.append(
         [btn("👥 Приём новых: вкл/выкл", callback_data=ADMIN_TOGGLE_USERS_CB)]

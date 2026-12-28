@@ -9,7 +9,6 @@ from aiogram import Bot, Router
 from bot.context import BotContext, resolve_context
 from bot.integrations.spotify_client import SpotifyClient
 from bot.plugins.system.tracks.admin_handlers import register_admin_handlers
-from bot.plugins.system.tracks.states import TrackStates
 from bot.plugins.system.tracks.tracks_closure import (
     run_tracks_closure_scheduler,
 )
@@ -21,9 +20,6 @@ from bot.plugins.system.tracks.user_handlers import register_user_handlers
 from bot.state_timeouts import StateTimeoutRegistry
 
 _LOG = logging.getLogger("tracks")
-
-# Backward-compatible alias for older imports/tests.
-_TrackStates = TrackStates
 
 
 class Plugin:

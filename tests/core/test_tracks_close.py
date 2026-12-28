@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from api.db_sa import DeliveryJob
+from core.models import DeliveryJob
 from bot.plugins.system.tracks.tracks_closure import (
     process_tracks_close_jobs,
 )

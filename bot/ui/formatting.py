@@ -10,6 +10,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LinkPreviewOptions,
+    WebAppInfo,
 )
 
 DISABLED_PREVIEW = LinkPreviewOptions(is_disabled=True)
@@ -44,6 +45,7 @@ def btn(
     *,
     callback_data: Optional[str] = None,
     url: Optional[str] = None,
+    web_app: Optional[str] = None,
     style: Optional[str] = None,
     disabled: bool = False,
     copy_text: Optional[str] = None,
@@ -53,6 +55,8 @@ def btn(
         kwargs["callback_data"] = callback_data
     if url is not None:
         kwargs["url"] = url
+    if web_app is not None:
+        kwargs["web_app"] = WebAppInfo(url=web_app)
     if style is not None:
         kwargs["style"] = style
     if disabled:

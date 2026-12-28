@@ -1,52 +1,27 @@
-# noviy_player
+# OBS Overlay
 
-Оверлей для OBS (Browser Source), собираемый в один файл `dist/overlay.html` со встроенными CSS+JS.
+Исходники оверлея для OBS: TypeScript + esbuild, обычный CSS (без препроцессора), тесты на Vitest/jsdom.
 
-Оверлей:
-- показывает текущий трек (берется из `GET /api/spotify-tracks`, метаданные/обложка — через Spotify oEmbed)
-- показывает новые фото из `GET /api/photos` (и дополнительно пытается слушать `WS /api/ws/player` если доступно)
-- поддерживает анимацию `static` / `kenburns`
+## Сборка и тесты
 
-## Быстрый старт
-1) Установите Node.js (LTS) и зависимости:
-- `npm install`
+Требуется Node.js 26 LTS (см. `.node-version` в корне репозитория).
 
-2) Соберите оверлей в один файл:
-- PowerShell:
-	- `$env:OVERLAY_API_TOKEN="<token>"; npm run build`
-- Bash:
-	- `OVERLAY_API_TOKEN="<token>" npm run build`
+```bash
+cd api/overlay
+npm ci
+npm test
+npm run build
+```
 
-Откройте в OBS Browser Source:
-- URL: `http://127.0.0.1:8765/overlay`
+Результат сборки — самодостаточный `dist/overlay.html`; в Docker-образе он копируется в `/app/overlay/index.html` и раздаётся nginx по `/overlay/`.
 
-## Настройки (встраиваются в страницу)
-Настройки вшиваются на этапе сборки через env переменные:
-- `OVERLAY_API_TOKEN` — токен (можно пустым)
-- `WS_URL` — полный URL вебсокета (если пусто, используем same-origin `ws(s)://<host>/api/ws/player`)
-- `PHOTO_POLL_INTERVAL_MS`, `PHOTO_DISPLAY_MS`, `QUEUE_POLL_INTERVAL_MS`
+## Конфигурация в runtime
+
+`docker-entrypoint.sh` при старте контейнера генерирует `/app/overlay/config.js` из переменных окружения (секреты не попадают в build-артефакт):
+
+- `OVERLAY_API_TOKEN` — токен API (можно пустым, но запросы к защищённым методам будут отклонены)
+- `WS_URL` — явный URL WebSocket плеера; если пуст, используется текущий origin
+- `PHOTO_POLL_INTERVAL_MS`, `PHOTO_DISPLAY_MS`, `QUEUE_POLL_INTERVAL_MS` — интервалы опроса и показа
 - `WS_TOKEN_MODE` — `none` | `query:token` | `query:access_token` | `subprotocol:bearer`
 
-Поскольку итоговый `dist/overlay.html` используется локально в OBS, секреты можно хранить прямо в нем.
-
-## OBS рекомендации
-- Browser Source: включите `Shutdown source when not visible` (по желанию)
-- Width/Height: равны канвасу (например 1920x1080)
-- FPS: 30 (обычно достаточно)
-
-Важно: этот оверлей рассчитан на same-origin (API и overlay на одном домене/префиксе), тогда CORS не нужен.
-
-Если вы всё-таки открываете overlay с другого origin (например, локально в OBS), то без CORS браузерный оверлей не сможет читать `GET /api/spotify-tracks` и `GET /api/photos`.
-
-Минимально необходимые заголовки (для запросов с `Authorization`):
-- `Access-Control-Allow-Origin: http://127.0.0.1:8765` (и/или `http://localhost:8765`)
-- `Access-Control-Allow-Methods: GET, POST, OPTIONS`
-- `Access-Control-Allow-Headers: Authorization, Content-Type`
-
-Примеры настройки CORS на API:
-
-- FastAPI:
-	- добавьте `CORSMiddleware` с `allow_origins=["http://127.0.0.1:8765","http://localhost:8765"]`, `allow_methods=["*"]`, `allow_headers=["*"]`
-
-- Nginx (в прокси перед API):
-	- добавьте `add_header Access-Control-Allow-Origin ...;` и обработку `OPTIONS` (возвращать `204` с нужными заголовками)
+Для локального просмотра собранного HTML можно создать рядом `config.js` с объектом `window.__NOVIY_OVERLAY__ = {...}` и открыть страницу через локальный HTTP-сервер.

@@ -17,9 +17,6 @@ from core.services import SettingsService, TracksService
 
 _LOG = logging.getLogger("tracks_duration_check")
 
-# Backward-compatible default: 4 minutes 30 seconds = 270000 ms.
-MAX_TRACK_DURATION_MS = DEFAULT_MAX_TRACK_DURATION_MS
-
 
 def _format_duration(ms: int) -> str:
     """Format milliseconds as MM:SS."""

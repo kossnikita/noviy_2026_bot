@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import * as sass from 'sass';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,18 +21,19 @@ async function buildOnce() {
   ensureDir(distDir);
 
   const templatePath = path.join(srcDir, 'template.html');
-  const scssPath = path.join(srcDir, 'styles.scss');
+  const cssPath = path.join(srcDir, 'styles.css');
   const tsEntrySrc = path.join(srcDir, 'overlay.ts');
   const tsEntryRoot = path.join(root, 'overlay.ts');
   const tsEntry = fs.existsSync(tsEntrySrc) ? tsEntrySrc : tsEntryRoot;
 
   const template = fs.readFileSync(templatePath, 'utf8');
 
-  const cssResult = sass.compile(scssPath, {
-    style: 'compressed',
-    quietDeps: true,
+  const cssRaw = fs.readFileSync(cssPath, 'utf8');
+  const cssResult = await esbuild.transform(cssRaw, {
+    loader: 'css',
+    minify: true,
   });
-  const css = cssResult.css;
+  const css = cssResult.code;
 
   const jsResult = await esbuild.build({
     entryPoints: [tsEntry],

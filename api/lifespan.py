@@ -6,10 +6,10 @@ from typing import Optional
 
 from fastapi import FastAPI
 
-from api.db import init_db
 from core.context import build_services
 from core.env import get_env
 from core.player.service import PlayerService
+from core.startup import init_database
 
 logger = logging.getLogger("api.lifecycle")
 
@@ -21,7 +21,9 @@ def create_lifespan(*, player: Optional[PlayerService] = None):
         if getattr(app.state, "db", None) is None:
             database_url = get_env("DATABASE_URL") or ""
             db_path = get_env("DB_PATH", "database.sqlite3") or "database.sqlite3"
-            app.state.db = init_db(database_url=database_url, db_path=db_path)
+            app.state.db = init_database(
+                database_url=database_url, db_path=db_path
+            )
             logger.info("DB initialized for API (db_path=%s)", db_path)
         try:
             if getattr(app.state, "services", None) is None:

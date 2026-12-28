@@ -1,8 +1,6 @@
-$safe-pad: clamp(12px, 1.4vw, 22px);
-
 :root {
     color-scheme: dark;
-    --pad: #{$safe-pad};
+    --pad: clamp(12px, 1.4vw, 22px);
     --radius: clamp(14px, 1.8vw, 26px);
     --glass: rgba(0, 0, 0, 0.55);
     --glass2: rgba(0, 0, 0, 0.35);

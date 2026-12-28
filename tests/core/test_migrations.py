@@ -162,7 +162,7 @@ def test_bootstrap_is_idempotent_and_env_token_created_once(
     db_path = tmp_path / "boot.sqlite3"
     db = create_db(database_url="", db_path=str(db_path))
     try:
-        from api.db_sa import Base
+        from core.models import Base
 
         Base.metadata.create_all(db.engine)
         monkeypatch.setenv("BOT_API_TOKEN", "env-secret")

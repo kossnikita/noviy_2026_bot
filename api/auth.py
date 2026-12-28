@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import time
@@ -9,7 +10,11 @@ from fastapi import FastAPI, Request, status
 from sqlalchemy import select
 from starlette.responses import JSONResponse, Response
 
-from api.db_sa import ApiToken
+from core.models import ApiToken
+from api.miniapp_auth import (
+    InitDataValidationError,
+    validate_init_data,
+)
 from core.env import get_env
 from core.security import hash_token, normalize_token
 
@@ -88,10 +93,65 @@ def check_http_token(request: Request) -> tuple[bool, str | None]:
     )
 
 
+async def check_miniapp_admin(request: Request) -> tuple[int, str | None]:
+    raw_init_data = (
+        request.headers.get("x-telegram-init-data") or ""
+    ).strip()
+    if not raw_init_data:
+        return (401, "Missing Telegram init data")
+    bot_token = (get_env("BOT_TOKEN") or "").strip()
+    if not bot_token:
+        logger.warning("MiniApp auth rejected: BOT_TOKEN is not configured")
+        return (503, "Mini App authentication is not configured")
+    try:
+        validation = validate_init_data(
+            raw_init_data, bot_token=bot_token
+        )
+    except InitDataValidationError as exc:
+        logger.warning(
+            "MiniApp auth rejected path=%s reason=%s",
+            request.url.path,
+            type(exc).__name__,
+        )
+        return (401, "Invalid Telegram init data")
+    services = getattr(request.app.state, "services", None)
+    if services is None:
+        logger.warning("MiniApp services unavailable")
+        return (503, "Mini App services unavailable")
+    try:
+        is_admin = await asyncio.to_thread(
+            services.users.is_admin, validation.user.id
+        )
+    except Exception:
+        logger.exception(
+            "MiniApp admin check failed user_id=%s",
+            validation.user.id,
+        )
+        return (503, "Mini App authorization unavailable")
+    if not is_admin:
+        logger.info(
+            "MiniApp access denied user_id=%s: is_admin=False",
+            validation.user.id,
+        )
+        return (403, "Admin access required")
+    request.state.miniapp_auth = validation
+    request.state.miniapp_user = validation.user
+    return (200, None)
+
+
 async def auth_middleware(
     request: Request, call_next: Callable
 ) -> Response:
-    if request.url.path in _PUBLIC_PATHS:
+    path = request.url.path
+    if path == "/miniapp" or path.startswith("/miniapp/"):
+        code, detail = await check_miniapp_admin(request)
+        if code != 200:
+            return JSONResponse(
+                status_code=code,
+                content={"detail": detail or "Unauthorized"},
+            )
+        return await call_next(request)
+    if path in _PUBLIC_PATHS:
         return await call_next(request)
     ok, err = check_http_token(request)
     if not ok:

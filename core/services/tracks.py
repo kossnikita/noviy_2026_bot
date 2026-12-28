@@ -157,13 +157,6 @@ class TracksService:
             row = s.scalar(stmt)
             return self._row_to_record(row) if row is not None else None
 
-    def list_by_user(self, user_id: int, limit: int = 20):
-        """Legacy tuple format used by older callers/tests."""
-        return [
-            (r.spotify_id, r.name, r.artist, r.url, r.added_at)
-            for r in self.list_by_records(user_id, limit=limit)
-        ]
-
     def add_track_for_user(
         self,
         *,
@@ -235,7 +228,7 @@ class TracksService:
         url: Optional[str],
         added_by: int,
     ) -> bool:
-        """API/legacy direct add (no per-user limit/closure checks)."""
+        """Direct add used by the HTTP API (no per-user limit/closure checks)."""
         try:
             def _impl(s: Session) -> bool:
                 row_id = insert_and_return_scalar(

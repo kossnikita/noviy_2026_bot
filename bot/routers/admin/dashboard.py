@@ -33,6 +33,7 @@ class AdminDeps:
     admin: AdminService
     timezone_name: str = "UTC"
     fallback_max_tracks: int = 0
+    mini_app_url: str = ""
 
 
 def card_payload(card: Card) -> dict[str, int]:
@@ -130,8 +131,8 @@ def dashboard_text(state: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def dashboard_keyboard() -> InlineKeyboardMarkup:
-    return build_admin_menu_keyboard()
+def dashboard_keyboard(mini_app_url: str = "") -> InlineKeyboardMarkup:
+    return build_admin_menu_keyboard(mini_app_url=mini_app_url)
 
 
 def _duration_text(ms: int) -> str:

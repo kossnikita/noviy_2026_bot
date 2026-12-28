@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from api.db_sa import Base, Db, create_db
+from core.db import Db, create_db
+
+from core.models import Base
 
 
 def make_file_db(tmp_path: Path) -> Db:

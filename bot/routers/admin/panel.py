@@ -40,7 +40,9 @@ logger = logging.getLogger("admin")
 def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
     async def _dashboard_payload() -> tuple[str, InlineKeyboardMarkup]:
         state = await load_dashboard_state(deps)
-        return dashboard_text(state), dashboard_keyboard()
+        return dashboard_text(state), dashboard_keyboard(
+            deps.mini_app_url
+        )
 
     async def _edit_dashboard(
         cb: CallbackQuery,
@@ -72,7 +74,8 @@ def register_panel_handlers(router: Router, *, deps: AdminDeps) -> None:
             dash["group_count"],
         )
         await message.answer(
-            dashboard_text(dash), reply_markup=dashboard_keyboard()
+            dashboard_text(dash),
+            reply_markup=dashboard_keyboard(deps.mini_app_url),
         )
 
     @router.callback_query(F.data.in_({ADMIN_MENU_CB, ADMIN_REFRESH_CB}))

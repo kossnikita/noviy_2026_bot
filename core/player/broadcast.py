@@ -34,14 +34,6 @@ class PlayerBroadcastHub:
     def queue(self) -> Optional[asyncio.Queue[Optional[dict[str, Any]]]]:
         return self._queue
 
-    @property
-    def client_meta(self) -> dict[Any, _ClientMeta]:
-        return self._client_meta
-
-    @property
-    def broadcast_task(self) -> Optional[asyncio.Task[None]]:
-        return self._broadcast_task
-
     def ensure_started(self) -> None:
         try:
             loop = asyncio.get_running_loop()

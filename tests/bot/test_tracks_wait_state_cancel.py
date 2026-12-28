@@ -12,7 +12,7 @@ from aiogram.types import Update
 from bot.middlewares.clear_tracks_wait_on_command import (
     ClearTracksWaitOnCommandMiddleware,
 )
-from bot.plugins.system.tracks.plugin import _TrackStates
+from bot.plugins.system.tracks.states import TrackStates
 
 
 def _update_with_message(
@@ -60,7 +60,7 @@ async def _get_state(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "initial_state",
-    [_TrackStates.waiting_query.state, _TrackStates.waiting_confirm.state],
+    [TrackStates.waiting_query.state, TrackStates.waiting_confirm.state],
 )
 async def test_command_clears_tracks_wait_state_and_allows_command_handler(
     bot_and_session, initial_state
@@ -137,7 +137,7 @@ async def test_non_command_does_not_clear_tracks_wait_state(bot_and_session):
         bot_id=bot.id,
         chat_id=chat_id,
         user_id=user_id,
-        state=_TrackStates.waiting_query.state,
+        state=TrackStates.waiting_query.state,
     )
 
     upd = _update_with_message(
@@ -154,7 +154,7 @@ async def test_non_command_does_not_clear_tracks_wait_state(bot_and_session):
         await _get_state(
             dp=dp, bot_id=bot.id, chat_id=chat_id, user_id=user_id
         )
-    ) == _TrackStates.waiting_query.state
+    ) == TrackStates.waiting_query.state
 
 
 @pytest.mark.asyncio

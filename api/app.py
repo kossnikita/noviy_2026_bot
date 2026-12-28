@@ -8,10 +8,10 @@ from fastapi import FastAPI
 from api.auth import register_middlewares
 from api.blacklist import router as blacklist_router
 from api.chats import router as chats_router
-from api.db import Db
 from api.errors import register_error_handlers
 from api.health import router as health_router
 from api.lifespan import create_lifespan
+from api.miniapp_api import router as miniapp_router
 from api.photos import router as photos_router
 from api.player import router as player_router
 from api.settings import router as settings_router
@@ -26,6 +26,7 @@ from api.ws_player import router as ws_player_router
 from api.ws_td import router as ws_td_router
 from core.bootstrap import ensure_default_settings
 from core.context import Services, attach_player, build_services
+from core.db import Db
 from core.logging_config import configure_logging
 
 logger = logging.getLogger("api")
@@ -65,6 +66,7 @@ def create_app(
     app.include_router(blacklist_router)
     app.include_router(settings_router)
     app.include_router(tracks_router)
+    app.include_router(miniapp_router)
     app.include_router(ws_player_router)
     app.include_router(ws_td_router)
     app.include_router(ws_pads_router)

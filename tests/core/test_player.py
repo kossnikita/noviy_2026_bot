@@ -8,6 +8,12 @@ import pytest
 from core.context import build_services
 
 
+async def _join_broadcast_queue(player) -> None:
+    queue = player._hub.queue
+    assert queue is not None
+    await queue.join()
+
+
 class FakeWS:
     def __init__(self):
         self.messages = []
@@ -62,7 +68,7 @@ async def test_player_parallel_commands_broadcast_ordered_versions(file_db):
             player.next(),
         )
         assert all(r["type"] == "state" for r in results)
-        await player._queue.join()
+        await _join_broadcast_queue(player)
 
         states = [m for m in ws.messages if m["type"] == "state"]
         assert states
@@ -80,24 +86,24 @@ async def test_player_parallel_commands_broadcast_ordered_versions(file_db):
 async def test_player_broadcast_removes_slow_and_dead_clients_only(file_db):
     services = build_services(file_db)
     player = services.player
-    player.SEND_TIMEOUT_S = 0.05
+    player._hub.send_timeout_s = 0.05
     await player.start()
     try:
         fast = FakeWS()
         slow = SlowWS()
         dead = DeadWS()
-        player.clients.update({fast, slow, dead})
+        player._hub.clients.update({fast, slow, dead})
 
         await player.broadcast_slot_win(
             {"id": 1, "user_id": 2, "prize": {"name": "p", "title": "P"}}
         )
-        await player._queue.join()
+        await _join_broadcast_queue(player)
 
         assert fast.messages
         assert fast.messages[-1]["type"] == "slot_win"
-        assert fast in player.clients
-        assert slow not in player.clients
-        assert dead not in player.clients
+        assert fast in player._hub.clients
+        assert slow not in player._hub.clients
+        assert dead not in player._hub.clients
     finally:
         await player.stop()
 
@@ -128,8 +134,8 @@ async def test_player_spotify_sync_repeats_when_playlist_changes_mid_sync(file_d
                 started.set()
                 release.wait(timeout=5)
 
-    player._token_getter = lambda: "token"
-    player._spotify = FakeSpotify()
+    player._spotify_coordinator.token_getter = lambda: "token"
+    player._spotify_coordinator.module = FakeSpotify()
     await player.start()
     try:
         sync_task = asyncio.create_task(player.sync())
@@ -149,7 +155,7 @@ async def test_player_spotify_sync_repeats_when_playlist_changes_mid_sync(file_d
         )
         for _ in range(200):
             async with player._state_lock:
-                ids = [t["spotify_id"] for t in player._playlist]
+                ids = [t["spotify_id"] for t in player._state.playlist]
             if "b" in ids:
                 break
             await asyncio.sleep(0.01)
@@ -181,22 +187,22 @@ async def test_player_reconcile_preserves_current_track_by_spotify_id(file_db):
         ws = FakeWS()
         await player.connect_client(ws)
         await player.ws_command("set_index", {"index": 1})
-        await player._queue.join()
+        await _join_broadcast_queue(player)
         async with player._state_lock:
-            assert player._playlist[player._index]["spotify_id"] == "b"
+            assert player._state.playlist[player._state.index]["spotify_id"] == "b"
 
         # Remove a track before current one; index must adjust to keep "b".
         await asyncio.to_thread(services.tracks.delete_track_for_user, 1, "a")
         for _ in range(100):
             async with player._state_lock:
-                ids = [t["spotify_id"] for t in player._playlist]
+                ids = [t["spotify_id"] for t in player._state.playlist]
             if ids == ["b", "c"]:
                 break
             await asyncio.sleep(0.01)
         async with player._state_lock:
-            assert [t["spotify_id"] for t in player._playlist] == ["b", "c"]
-            assert player._index == 0
-            assert player._playlist[player._index]["spotify_id"] == "b"
+            assert [t["spotify_id"] for t in player._state.playlist] == ["b", "c"]
+            assert player._state.index == 0
+            assert player._state.playlist[player._state.index]["spotify_id"] == "b"
     finally:
         await player.stop()
 
@@ -217,12 +223,12 @@ async def test_player_loads_tracks_and_syncs_on_create_playlist_after_restart(
         def replace_playlist_tracks(self, token, playlist_id, ids):
             calls.append(list(ids))
 
-    player._token_getter = lambda: "token"
-    player._spotify = FakeSpotify()
+    player._spotify_coordinator.token_getter = lambda: "token"
+    player._spotify_coordinator.module = FakeSpotify()
     await player.start()
     try:
         async with player._state_lock:
-            assert len(player._playlist) == 3
+            assert len(player._state.playlist) == 3
 
         await player.create_playlist()
         assert player._background_sync_task is not None
@@ -257,8 +263,8 @@ async def test_player_supports_async_spotify_module(file_db):
         async def pause_playback(self, token):
             calls["pause"].append(token)
 
-    player._token_getter = lambda: "token"
-    player._spotify = AsyncSpotify()
+    player._spotify_coordinator.token_getter = lambda: "token"
+    player._spotify_coordinator.module = AsyncSpotify()
     await player.start()
     try:
         result = await player.sync()

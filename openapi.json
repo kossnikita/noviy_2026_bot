@@ -696,49 +696,6 @@
         }
       }
     },
-    "/slot/voucher/used": {
-      "post": {
-        "tags": [
-          "slot",
-          "voucher"
-        ],
-        "summary": "Mark Voucher Used",
-        "description": "DEPRECATED: Use PUT /{voucher_id}/play instead.\nThis endpoint is kept for backwards compatibility.",
-        "operationId": "mark_voucher_used_slot_voucher_used_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VoucherUse"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VoucherOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/slot/voucher-messages": {
       "post": {
         "tags": [
@@ -2648,6 +2605,143 @@
           }
         }
       }
+    },
+    "/miniapp/me": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Get Me",
+        "operationId": "get_me_miniapp_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppUserOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/tracks": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "List Tracks",
+        "operationId": "list_tracks_miniapp_tracks_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppTrackPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/tracks/settings": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Get Track Settings",
+        "operationId": "get_track_settings_miniapp_tracks_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppTrackSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Patch Track Settings",
+        "operationId": "patch_track_settings_miniapp_tracks_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MiniAppTrackSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppTrackSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2912,6 +3006,251 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "MiniAppTrackOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "spotify_id": {
+            "type": "string",
+            "title": "Spotify Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "artist": {
+            "type": "string",
+            "title": "Artist"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "added_by": {
+            "type": "integer",
+            "title": "Added By"
+          },
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "author_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Username"
+          },
+          "author_first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author First Name"
+          },
+          "author_last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Last Name"
+          },
+          "author_label": {
+            "type": "string",
+            "title": "Author Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "spotify_id",
+          "name",
+          "artist",
+          "added_by",
+          "author_label"
+        ],
+        "title": "MiniAppTrackOut"
+      },
+      "MiniAppTrackPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MiniAppTrackOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MiniAppTrackPage"
+      },
+      "MiniAppTrackSettingsOut": {
+        "properties": {
+          "max_tracks_per_user": {
+            "type": "integer",
+            "title": "Max Tracks Per User"
+          },
+          "max_track_duration_ms": {
+            "type": "integer",
+            "title": "Max Track Duration Ms"
+          },
+          "tracks_close_at_ts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracks Close At Ts"
+          },
+          "tracks_closed": {
+            "type": "boolean",
+            "title": "Tracks Closed"
+          },
+          "event_timezone": {
+            "type": "string",
+            "title": "Event Timezone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_tracks_per_user",
+          "max_track_duration_ms",
+          "tracks_closed",
+          "event_timezone"
+        ],
+        "title": "MiniAppTrackSettingsOut"
+      },
+      "MiniAppTrackSettingsPatch": {
+        "properties": {
+          "max_tracks_per_user": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tracks Per User"
+          },
+          "max_track_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Track Duration Ms"
+          },
+          "tracks_close_at_ts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracks Close At Ts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MiniAppTrackSettingsPatch"
+      },
+      "MiniAppUserOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "MiniAppUserOut"
       },
       "PhotoCreate": {
         "properties": {
@@ -3893,19 +4232,6 @@
           "remaining_games"
         ],
         "title": "VoucherOut"
-      },
-      "VoucherUse": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "title": "VoucherUse"
       }
     }
   }

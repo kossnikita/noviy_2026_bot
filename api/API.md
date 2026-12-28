@@ -325,6 +325,32 @@ Upsert (создаёт или обновляет).
 - `204` успешное удаление
 - `404` если трек не найден
 
+## Admin Mini App
+
+Маршруты Mini App доступны по префиксу `/miniapp` (снаружи через nginx: `/api/miniapp/...`) и **не используют** `BOT_API_TOKEN`. Аутентификация — заголовок `X-Telegram-Init-Data` с сырой строкой `Telegram.WebApp.initData`:
+
+- подпись проверяется HMAC-SHA256 с `BOT_TOKEN` и константой `WebAppData`;
+- `auth_date` должен быть не старше 24 часов;
+- пользователь должен иметь `users.is_admin=True`.
+
+Ошибки: `401` при отсутствии/невалидном/просроченном initData, `403` если пользователь не админ, `503` если аутентификация не настроена.
+
+### `GET /miniapp/me`
+
+Возвращает данные текущего администратора из валидированного initData.
+
+### `GET /miniapp/tracks`
+
+Параметры: `limit` (1..200, default 50), `offset` (>= 0). Возвращает `{items, total}`, сортировка новые сверху; элементы содержат поля трека, `author_label`, данные автора и `added_at`.
+
+### `GET /miniapp/tracks/settings`
+
+Возвращает `{max_tracks_per_user, max_track_duration_ms, tracks_close_at_ts, tracks_closed, event_timezone}`.
+
+### `PATCH /miniapp/tracks/settings`
+
+Частичное обновление настроек треков: `max_tracks_per_user` (int ≥ 0), `max_track_duration_ms` (int > 0), `tracks_close_at_ts` (Unix UTC > 0 или `null` для сброса). Применяется через `SettingsService.apply_track_settings`; возвращает обновлённый snapshot. Ошибки валидации — `422`.
+
 ## WebSocket: Player
 
 ### `WS /ws/player`

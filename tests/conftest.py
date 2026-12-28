@@ -1,5 +1,6 @@
 import pytest
-from api.db_sa import Base, create_db
+from core.db import create_db
+from core.models import Base
 
 
 @pytest.fixture()

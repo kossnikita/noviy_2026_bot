@@ -155,52 +155,6 @@ def register_my_tracks_handlers(router: Router, deps: TracksDeps) -> None:
         )
         await safe_answer(cb)
 
-    @router.callback_query(F.data.startswith("track:del:"))
-    async def legacy_delete_ask(
-        cb: CallbackQuery, bot: Bot
-    ) -> None:
-        if not _is_private_callback(cb):
-            await safe_answer(cb, "Доступно только в личном чате с ботом", show_alert=True)
-            return
-        if cb.from_user is None or cb.message is None or not cb.data:
-            await safe_answer(cb)
-            return
-        card = Card.from_message(bot, cb.message)
-        spotify_id = cb.data.split(":", 2)[2]
-        closed, _close_ts = await deps.is_closed()
-        if closed:
-            await safe_answer(cb, "Закрыто", show_alert=True)
-            state = await _load_page(deps, int(cb.from_user.id), 0)
-            text, keyboard = _render_payload(state)
-            await edit_or_send(
-                bot,
-                int(cb.message.chat.id),
-                card,
-                text,
-                reply_markup=keyboard,
-            )
-            return
-        row = await asyncio.to_thread(
-            deps.tracks.get_user_track, int(cb.from_user.id), spotify_id
-        )
-        if row is None:
-            await safe_answer(cb, "Не найден", show_alert=True)
-            state = await _load_page(deps, int(cb.from_user.id), 0)
-            text, keyboard = _render_payload(state)
-            await edit_or_send(
-                bot,
-                int(cb.message.chat.id),
-                card,
-                text,
-                reply_markup=keyboard,
-            )
-            return
-        await card.edit(
-            delete_confirm_text(row),
-            reply_markup=delete_confirm_keyboard(0, spotify_id),
-        )
-        await safe_answer(cb)
-
     @router.callback_query(F.data.startswith(TRACKS_DELASK_PREFIX))
     async def delete_ask(cb: CallbackQuery, bot: Bot) -> None:
         if not _is_private_callback(cb):

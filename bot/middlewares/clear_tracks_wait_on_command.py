@@ -5,7 +5,7 @@ from typing import Any, Awaitable, Callable, Dict
 from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject
 
-from bot.plugins.system.tracks.states import TrackStates as _TrackStates
+from bot.plugins.system.tracks.states import TrackStates
 
 
 class ClearTracksWaitOnCommandMiddleware(BaseMiddleware):
@@ -32,8 +32,8 @@ class ClearTracksWaitOnCommandMiddleware(BaseMiddleware):
                     and text.startswith("/")
                     and raw_state
                     in {
-                        _TrackStates.waiting_query.state,
-                        _TrackStates.waiting_confirm.state,
+                        TrackStates.waiting_query.state,
+                        TrackStates.waiting_confirm.state,
                     }
                     and state is not None
                 ):

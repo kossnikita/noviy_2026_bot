@@ -163,39 +163,6 @@ class UserService:
             )
         return result
 
-    def upsert_user(
-        self,
-        user_id: int,
-        username: Optional[str],
-        first: Optional[str],
-        last: Optional[str],
-        is_admin: bool,
-        is_blacklisted: bool = False,
-    ) -> None:
-        """Legacy profile upsert: never overwrites flags for existing users."""
-
-        def _impl(s: Session) -> None:
-            u = s.get(User, int(user_id))
-            if u is None:
-                s.add(
-                    User(
-                        id=int(user_id),
-                        username=username,
-                        first_name=first,
-                        last_name=last,
-                        is_admin=bool(is_admin),
-                        is_blacklisted=bool(is_blacklisted),
-                        last_active=utcnow(),
-                    )
-                )
-            else:
-                u.username = username
-                u.first_name = first
-                u.last_name = last
-                u.last_active = utcnow()
-
-        self.db.run_tx(_impl, keys=(f"user:{int(user_id)}",), retries=3)
-
     def update_profile(
         self,
         user_id: int,

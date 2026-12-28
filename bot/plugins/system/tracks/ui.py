@@ -297,16 +297,3 @@ def delete_confirm_text(row: Any) -> str:
         f"<b>{esc(getattr(row, 'artist', '') or '—')}</b> — "
         f"<b>{esc(getattr(row, 'name', '') or '—')}</b>"
     )
-
-
-def delete_keyboard(spotify_id: str) -> InlineKeyboardMarkup:
-    # Backward-compatible helper for older imports.
-    return kb(
-        [
-            btn(
-                "🗑 Удалить",
-                callback_data=f"track:del:{spotify_id}",
-                style="danger",
-            )
-        ]
-    )
