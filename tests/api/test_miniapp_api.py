@@ -777,3 +777,236 @@ def test_miniapp_finance_settings(miniapp, monkeypatch):
     assert fee is not None
     assert fee.amount_minor == 750000
     assert str(fee.tolerance_percent) == "15"
+
+
+def test_miniapp_api_tokens_list_and_create(miniapp, monkeypatch):
+    monkeypatch.setenv("BOT_API_TOKEN", "")
+    client, services = miniapp
+    _seed_admin(services, 1)
+    headers = _init_headers(1)
+
+    r = client.get("/miniapp/api-tokens", headers=headers)
+    assert r.status_code == 200
+    payload = r.json()
+    assert payload["total"] == 1
+    seeded = payload["items"][0]
+    assert set(seeded.keys()) == {
+        "id",
+        "name",
+        "created_at",
+        "is_protected",
+    }
+    assert seeded["name"] == "test"
+    assert seeded["is_protected"] is False
+    assert seeded["created_at"]
+
+    raw_token = "ab" * 32
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    r = client.post(
+        "/miniapp/api-tokens",
+        headers=headers,
+        json={"name": "  OBS overlay  ", "token_hash": token_hash},
+    )
+    assert r.status_code == 201
+    created = r.json()
+    assert set(created.keys()) == {
+        "id",
+        "name",
+        "created_at",
+        "is_protected",
+    }
+    assert created["name"] == "OBS overlay"
+    assert created["is_protected"] is False
+    assert created["created_at"]
+
+    with services.db.session() as s:
+        row = s.get(ApiToken, created["id"])
+        assert row is not None
+        assert row.token_hash == token_hash
+        assert row.label == "OBS overlay"
+
+    r = client.get("/miniapp/api-tokens", headers=headers)
+    assert r.status_code == 200
+    payload = r.json()
+    assert payload["total"] == 2
+    assert payload["items"][0]["id"] == created["id"]
+    for item in payload["items"]:
+        assert set(item.keys()) == {
+            "id",
+            "name",
+            "created_at",
+            "is_protected",
+        }
+        assert "token_hash" not in item
+        assert "token" not in item
+
+    r = client.get(
+        "/users", headers={"Authorization": f"Bearer {raw_token}"}
+    )
+    assert r.status_code == 200
+    r = client.get("/users", headers={"X-API-Token": raw_token})
+    assert r.status_code == 200
+
+
+def test_miniapp_api_tokens_validation_and_conflicts(miniapp, monkeypatch):
+    monkeypatch.setenv("BOT_API_TOKEN", "")
+    client, services = miniapp
+    _seed_admin(services, 1)
+    headers = _init_headers(1)
+    valid_hash = hashlib.sha256(b"token-one").hexdigest()
+
+    for payload in (
+        {"name": "OK", "token_hash": "abc"},
+        {"name": "OK", "token_hash": "A" * 64},
+        {"name": "OK", "token_hash": "g" * 64},
+        {"name": "OK", "token_hash": valid_hash + "0"},
+        {"name": "OK", "token_hash": valid_hash, "extra": True},
+    ):
+        r = client.post("/miniapp/api-tokens", headers=headers, json=payload)
+        assert r.status_code == 422, payload
+
+    for name in ("", "   ", "x" * 101, "env:BOT_API_TOKEN"):
+        r = client.post(
+            "/miniapp/api-tokens",
+            headers=headers,
+            json={"name": name, "token_hash": valid_hash},
+        )
+        assert r.status_code == 422, name
+
+    r = client.post(
+        "/miniapp/api-tokens",
+        headers=headers,
+        json={"name": "First", "token_hash": valid_hash},
+    )
+    assert r.status_code == 201
+
+    r = client.post(
+        "/miniapp/api-tokens",
+        headers=headers,
+        json={
+            "name": "  First  ",
+            "token_hash": hashlib.sha256(b"token-two").hexdigest(),
+        },
+    )
+    assert r.status_code == 409
+    assert "имен" in r.json()["detail"].lower()
+
+    r = client.post(
+        "/miniapp/api-tokens",
+        headers=headers,
+        json={"name": "Second", "token_hash": valid_hash},
+    )
+    assert r.status_code == 409
+    assert "хеш" in r.json()["detail"].lower()
+
+
+def test_miniapp_api_tokens_delete(miniapp, monkeypatch):
+    monkeypatch.setenv("BOT_API_TOKEN", "")
+    client, services = miniapp
+    _seed_admin(services, 1)
+    headers = _init_headers(1)
+    raw_token = "cd" * 32
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    r = client.post(
+        "/miniapp/api-tokens",
+        headers=headers,
+        json={"name": "To delete", "token_hash": token_hash},
+    )
+    assert r.status_code == 201
+    token_id = r.json()["id"]
+
+    r = client.get(
+        "/users", headers={"Authorization": f"Bearer {raw_token}"}
+    )
+    assert r.status_code == 200
+
+    r = client.delete(f"/miniapp/api-tokens/{token_id}", headers=headers)
+    assert r.status_code == 204
+    assert r.content == b""
+
+    r = client.get(
+        "/users", headers={"Authorization": f"Bearer {raw_token}"}
+    )
+    assert r.status_code == 401
+
+    r = client.delete(f"/miniapp/api-tokens/{token_id}", headers=headers)
+    assert r.status_code == 404
+
+
+def test_miniapp_api_tokens_env_protection(miniapp, monkeypatch):
+    monkeypatch.setenv("BOT_API_TOKEN", "env-secret-token")
+    client, services = miniapp
+    _seed_admin(services, 1)
+    headers = _init_headers(1)
+    env_hash = hashlib.sha256(b"env-secret-token").hexdigest()
+    old_hash = hashlib.sha256(b"old-env-token").hexdigest()
+    with services.db.session() as s:
+        env_row = ApiToken(
+            token_hash=env_hash, label="env:BOT_API_TOKEN"
+        )
+        old_row = ApiToken(
+            token_hash=old_hash, label="env:BOT_API_TOKEN"
+        )
+        s.add_all([env_row, old_row])
+        s.commit()
+        env_id = int(env_row.id)
+        old_id = int(old_row.id)
+
+    r = client.get("/miniapp/api-tokens", headers=headers)
+    assert r.status_code == 200
+    items = {item["id"]: item for item in r.json()["items"]}
+    assert items[env_id]["is_protected"] is True
+    assert items[env_id]["name"] == "env:BOT_API_TOKEN"
+    assert items[old_id]["is_protected"] is False
+
+    r = client.delete(f"/miniapp/api-tokens/{env_id}", headers=headers)
+    assert r.status_code == 409
+    assert "BOT_API_TOKEN" in r.json()["detail"]
+    with services.db.session() as s:
+        assert s.get(ApiToken, env_id) is not None
+
+    r = client.get(
+        "/users", headers={"Authorization": "Bearer env-secret-token"}
+    )
+    assert r.status_code == 200
+    r = client.get(
+        "/users", headers={"Authorization": "Bearer old-env-token"}
+    )
+    assert r.status_code == 200
+
+    r = client.delete(f"/miniapp/api-tokens/{old_id}", headers=headers)
+    assert r.status_code == 204
+    with services.db.session() as s:
+        assert s.get(ApiToken, old_id) is None
+
+    r = client.get(
+        "/users", headers={"Authorization": "Bearer old-env-token"}
+    )
+    assert r.status_code == 401
+
+
+def test_miniapp_api_tokens_auth_checks(miniapp, monkeypatch):
+    monkeypatch.setenv("BOT_API_TOKEN", "")
+    client, services = miniapp
+    _seed_admin(services, 1)
+    _seed_admin(services, 2, is_admin=False)
+    payload = {
+        "name": "Denied",
+        "token_hash": "a" * 64,
+    }
+
+    for method, path in (
+        ("get", "/miniapp/api-tokens"),
+        ("post", "/miniapp/api-tokens"),
+        ("delete", "/miniapp/api-tokens/1"),
+    ):
+        kwargs = {"json": payload} if method == "post" else {}
+        r = getattr(client, method)(path, **kwargs)
+        assert r.status_code == 401
+        r = getattr(client, method)(
+            path, headers=_init_headers(2), **kwargs
+        )
+        assert r.status_code == 403
+
+    r = client.get("/miniapp/api-tokens", headers=_init_headers(1))
+    assert r.status_code == 200

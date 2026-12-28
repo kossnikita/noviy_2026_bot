@@ -504,6 +504,21 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.token-value {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--field-bg);
+  font-family: var(--font-data);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
 .amount {
   font-family: var(--font-data);
   font-size: 13px;

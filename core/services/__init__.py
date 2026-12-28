@@ -1,6 +1,7 @@
 """Domain service layer for the shared database."""
 
 from core.errors import ServiceError
+from core.services.api_tokens import ApiTokenRecord, ApiTokenService
 from core.services.blacklist import BlacklistService
 from core.services.chats import ChatService
 from core.services.guest_payments import (
@@ -58,6 +59,8 @@ from core.services.vouchers import VoucherService
 
 __all__ = [
     "ServiceError",
+    "ApiTokenRecord",
+    "ApiTokenService",
     "UserService",
     "UserCounts",
     "AdminOverview",

@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ApiError,
   analyzeStatement,
+  createApiToken,
+  deleteApiToken,
+  fetchApiTokens,
   fetchTracks,
   patchTrackSettings,
   apiRequest,
@@ -138,6 +141,84 @@ describe('miniapp api client', () => {
       expect((error as ApiError).status).toBe(422);
       expect((error as ApiError).message).toBe('value must be >= 0');
     }
+  });
+
+  it('fetches API tokens', async () => {
+    let seenUrl = '';
+    let seenInit: RequestInit | undefined;
+    const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seenUrl = String(url);
+      seenInit = init;
+      return fakeResponse(200, {
+        items: [
+          {
+            id: 1,
+            name: 'OBS',
+            created_at: '2026-01-01T10:00:00Z',
+            is_protected: false,
+          },
+        ],
+        total: 1,
+      });
+    }) as typeof fetch;
+
+    const page = await fetchApiTokens({
+      initData: 'signed',
+      fetchImpl,
+    });
+
+    expect(seenUrl).toBe('/api/miniapp/api-tokens');
+    expect(seenInit?.method).toBe('GET');
+    expect(page.total).toBe(1);
+    expect(page.items[0].name).toBe('OBS');
+  });
+
+  it('creates API token with name and hash only', async () => {
+    let seenUrl = '';
+    let seenInit: RequestInit | undefined;
+    const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seenUrl = String(url);
+      seenInit = init;
+      return fakeResponse(201, {
+        id: 2,
+        name: 'OBS',
+        created_at: '2026-01-01T10:00:00Z',
+        is_protected: false,
+      });
+    }) as typeof fetch;
+
+    const created = await createApiToken(
+      { name: 'OBS', token_hash: 'a'.repeat(64) },
+      { initData: 'signed', fetchImpl },
+    );
+
+    expect(seenUrl).toBe('/api/miniapp/api-tokens');
+    expect(seenInit?.method).toBe('POST');
+    expect(JSON.parse(String(seenInit?.body))).toEqual({
+      name: 'OBS',
+      token_hash: 'a'.repeat(64),
+    });
+    const headers = seenInit?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(created.id).toBe(2);
+  });
+
+  it('deletes API token without a request body', async () => {
+    let seenUrl = '';
+    let seenInit: RequestInit | undefined;
+    const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seenUrl = String(url);
+      seenInit = init;
+      return fakeResponse(204, undefined);
+    }) as typeof fetch;
+
+    await deleteApiToken(42, { initData: 'signed', fetchImpl });
+
+    expect(seenUrl).toBe('/api/miniapp/api-tokens/42');
+    expect(seenInit?.method).toBe('DELETE');
+    expect(seenInit?.body).toBeUndefined();
+    const headers = seenInit?.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBeUndefined();
   });
 
   it('requires initData and does not call fetch without it', async () => {

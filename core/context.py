@@ -9,6 +9,7 @@ from core.media_processing import MediaProcessor
 from core.player import PlayerService
 from core.services import (
     AdminService,
+    ApiTokenService,
     BlacklistService,
     ChatService,
     GuestPaymentService,
@@ -37,6 +38,7 @@ class Services:
     blacklist: BlacklistService
     settings: SettingsService
     admin: AdminService
+    api_tokens: ApiTokenService
     tracks: TracksService
     vouchers: VoucherService
     voucher_messages: VoucherMessageService
@@ -85,6 +87,7 @@ def build_services(
         blacklist=BlacklistService(db),
         settings=settings,
         admin=AdminService(db, settings=settings),
+        api_tokens=ApiTokenService(db),
         tracks=tracks,
         vouchers=VoucherService(db),
         voucher_messages=VoucherMessageService(db),

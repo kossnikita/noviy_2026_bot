@@ -203,3 +203,20 @@ export interface StatementConfirmInput {
   guests_covered: number;
   details?: string | null;
 }
+
+export interface ApiTokenItem {
+  id: number;
+  name: string;
+  created_at: string;
+  is_protected: boolean;
+}
+
+export interface ApiTokenPage {
+  items: ApiTokenItem[];
+  total: number;
+}
+
+export interface ApiTokenCreateInput {
+  name: string;
+  token_hash: string;
+}

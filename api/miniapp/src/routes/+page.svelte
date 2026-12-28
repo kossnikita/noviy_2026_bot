@@ -218,6 +218,19 @@
           </a>
         </li>
         <li>
+          <a class="row-link" href={resolve('/api-tokens')}>
+            <span>
+              <span class="row-title">API токены</span>
+              <span class="row-meta">
+                Управление доступом к внешнему API
+              </span>
+            </span>
+            <span class="row-side">
+              <span class="chevron" aria-hidden="true">›</span>
+            </span>
+          </a>
+        </li>
+        <li>
           <div class="flag-row">
             <span class="flag-text">
               <span class="flag-title">Гостевые команды и медиа</span>

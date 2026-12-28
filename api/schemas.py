@@ -474,3 +474,24 @@ class MiniAppStatementConfirmRequest(BaseModel):
     currency: str = Field(min_length=3, max_length=3)
     guests_covered: int = Field(ge=1, le=2)
     details: Optional[str] = Field(default=None, max_length=1000)
+
+
+class MiniAppApiTokenOut(BaseModel):
+    id: int
+    name: str
+    created_at: datetime
+    is_protected: bool
+
+
+class MiniAppApiTokenPage(BaseModel):
+    items: list[MiniAppApiTokenOut]
+    total: int
+
+
+class MiniAppApiTokenCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    token_hash: str = Field(
+        min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$"
+    )
