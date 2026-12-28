@@ -106,10 +106,18 @@ class GuestPaymentsController:
         self._payments = ctx.services.guest_payments
         self._workflow = ctx.services.guest_payments_workflow
         self._users = ctx.services.users
-        self._fee = fee
+        self._fallback_fee = fee
         self._sessions: dict[int, AdminSession] = {}
         self._timers = FlowTimers()
         self._log = _LOG
+
+    def current_fee(self) -> Optional[FeeConfig]:
+        fee = self._services.settings.get_guest_fee_config()
+        return fee if fee is not None else self._fallback_fee
+
+    @property
+    def _fee(self) -> Optional[FeeConfig]:
+        return self.current_fee()
 
     # ------------------------------------------------------------------
     # Registration

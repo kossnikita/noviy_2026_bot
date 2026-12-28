@@ -1,6 +1,7 @@
 import { apiRequest, queryString, type RequestOptions } from './client';
 import type {
   CandidateLookup,
+  FinanceSettings,
   FinanceSummary,
   Payment,
   PaymentAction,
@@ -14,6 +15,23 @@ export function fetchFinanceSummary(
   options: RequestOptions = {},
 ): Promise<FinanceSummary> {
   return apiRequest<FinanceSummary>('/finance', options);
+}
+
+export function fetchFinanceSettings(
+  options: RequestOptions = {},
+): Promise<FinanceSettings> {
+  return apiRequest<FinanceSettings>('/finance/settings', options);
+}
+
+export function updateFinanceSettings(
+  payload: { fee_amount: string; tolerance_percent: string },
+  options: RequestOptions = {},
+): Promise<FinanceSettings> {
+  return apiRequest<FinanceSettings>('/finance/settings', {
+    ...options,
+    method: 'PUT',
+    body: payload,
+  });
 }
 
 export function lookupManualPayment(
@@ -130,4 +148,14 @@ export function fetchUnpaid(
     `/finance/unpaid${queryString({ limit, offset })}`,
     options,
   );
+}
+
+export function payUnpaidUser(
+  userId: number,
+  options: RequestOptions = {},
+): Promise<PaymentAction> {
+  return apiRequest<PaymentAction>(`/finance/unpaid/${userId}/pay`, {
+    ...options,
+    method: 'POST',
+  });
 }

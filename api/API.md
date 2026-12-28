@@ -358,9 +358,11 @@ Upsert (создаёт или обновляет).
 
 ### Финансы
 
-Финансы используют те же `GUEST_FEE_AMOUNT`, `GUEST_FEE_CURRENCY`, `GUEST_FEE_TOLERANCE_PERCENT`, что и бот. Если взнос не настроен, `GET /miniapp/finance` возвращает `available=false`, а действия с оплатами — `503`.
+Финансы используют настройки взноса из таблицы `settings` (`guest_fee_amount`, `guest_fee_tolerance_percent`); если они не заданы, берутся значения по умолчанию из `GUEST_FEE_AMOUNT`, `GUEST_FEE_CURRENCY`, `GUEST_FEE_TOLERANCE_PERCENT`. Те же настройки применяются в боте. Если взнос не настроен, `GET /miniapp/finance` возвращает `available=false`, а действия с оплатами — `503`.
 
 - `GET /miniapp/finance` — доступность, взнос, число оплативших/неоплативших, суммы по валютам.
+- `GET /miniapp/finance/settings` — `{fee_amount, tolerance_percent, currency, available}`.
+- `PUT /miniapp/finance/settings` `{fee_amount, tolerance_percent}` — валидирует и сохраняет сумму взноса и допустимое отклонение (`0..49,99%`); возвращает обновлённые настройки. Ошибки валидации — `422`.
 - `POST /miniapp/finance/manual/lookup` `{query}` — поиск кандидата; `{status, candidate}`.
 - `POST /miniapp/finance/manual/payments` `{query, user_id}` — повторно проверяет кандидата и создаёт оплату 1×; `{status, payment}` (`created` или `already_paid`).
 - `POST /miniapp/finance/statements/analyze` (multipart `file`) — PDF до 20 МиБ; возвращает `{rows, errors}`. Строки содержат статус (`pending`, `already_paid`, `name_not_found`, `wrong_amount`, `wrong_currency`, `blocked`), кандидата, сумму, валюту, тип `1×`/`2×` и причину.
@@ -369,6 +371,7 @@ Upsert (создаёт или обновляет).
 - `POST /miniapp/finance/payments/{id}/second-user/lookup` `{query}` — поиск второго участника; `POST /miniapp/finance/payments/{id}/second-user` `{user_id}` — назначение.
 - `POST /miniapp/finance/payments/{id}/cancel` — отмена оплаты с фиксацией `cancelled_by`.
 - `GET /miniapp/finance/unpaid?limit=&offset=` — список неоплативших.
+- `POST /miniapp/finance/unpaid/{user_id}/pay` — зачисляет ручной перевод 1× для выбранного пользователя (имя, фамилия и тег сохраняются в основании); повтор возвращает `already_paid`, администратор — `409`.
 
 ## WebSocket: Player
 

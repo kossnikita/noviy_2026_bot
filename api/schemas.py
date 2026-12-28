@@ -322,6 +322,20 @@ class MiniAppUsersSummaryOut(BaseModel):
     banned: int
 
 
+class MiniAppFinanceSettingsOut(BaseModel):
+    fee_amount: str
+    tolerance_percent: str
+    currency: str
+    available: bool
+
+
+class MiniAppFinanceSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fee_amount: str = Field(min_length=1, max_length=32)
+    tolerance_percent: str = Field(min_length=1, max_length=16)
+
+
 class MiniAppFinanceSummaryOut(BaseModel):
     available: bool
     fee_amount_minor: Optional[int] = None

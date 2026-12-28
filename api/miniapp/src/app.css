@@ -375,6 +375,52 @@ p {
   background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
+.category-row {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+}
+
+.category-link {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px 8px 10px 14px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.category-link:hover {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.category-row > .switch {
+  margin-right: 14px;
+}
+
+.row-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.row-button:disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+
 .row-static {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -964,6 +1010,7 @@ dialog.sheet::backdrop {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
+  white-space: pre-line;
 }
 
 .dialog-actions {

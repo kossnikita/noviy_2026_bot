@@ -7,6 +7,7 @@ from fastapi import HTTPException, Request
 from api.miniapp_auth import TelegramWebAppUser
 from api.schemas import (
     MiniAppCandidateOut,
+    MiniAppFinanceSettingsOut,
     MiniAppFinanceSummaryOut,
     MiniAppPaymentOut,
     MiniAppTrackSettingsOut,
@@ -15,12 +16,7 @@ from api.schemas import (
 from core.context import Services
 from core.env import get_env
 from core.services import GuestPaymentsWorkflowService, SettingsService
-from core.services.guest_payments.fee import (
-    FeeConfig,
-    FeeConfigError,
-    format_decimal_plain,
-    parse_fee_config,
-)
+from core.services.guest_payments.fee import FeeConfig, format_decimal_plain
 from core.services.guest_payments.workflow import Candidate, PaidPaymentView
 
 
@@ -48,28 +44,36 @@ def require_admin(request: Request) -> TelegramWebAppUser:
     return user
 
 
-def fee_config_from_env() -> Optional[FeeConfig]:
-    amount = get_env("GUEST_FEE_AMOUNT") or ""
-    currency = get_env("GUEST_FEE_CURRENCY") or "KZT"
-    tolerance = get_env("GUEST_FEE_TOLERANCE_PERCENT") or "10"
-    try:
-        return parse_fee_config(amount, currency, tolerance)
-    except FeeConfigError:
-        return None
-
-
-def require_fee_config() -> FeeConfig:
-    fee = fee_config_from_env()
+def require_fee_config(services: Services) -> FeeConfig:
+    fee = services.settings.get_guest_fee_config()
     if fee is None:
         raise HTTPException(
             status_code=503,
-            detail="Финансы не настроены: проверьте параметры взноса.",
+            detail="Финансы не настроены: укажите взнос и отклонение в настройках.",
         )
     return fee
 
 
+def finance_settings_out(services: Services) -> MiniAppFinanceSettingsOut:
+    fee = services.settings.get_guest_fee_config()
+    if fee is not None:
+        return MiniAppFinanceSettingsOut(
+            fee_amount=format_decimal_plain(fee.amount),
+            tolerance_percent=format_decimal_plain(fee.tolerance_percent),
+            currency=fee.currency_code,
+            available=True,
+        )
+    amount, currency, tolerance = services.settings.get_guest_fee_settings()
+    return MiniAppFinanceSettingsOut(
+        fee_amount=amount,
+        tolerance_percent=tolerance,
+        currency=currency,
+        available=False,
+    )
+
+
 def finance_summary(services: Services) -> MiniAppFinanceSummaryOut:
-    fee = fee_config_from_env()
+    fee = services.settings.get_guest_fee_config()
     summary = services.guest_payments.summary()
     unpaid_count = services.guest_payments.count_unpaid_users()
     if fee is None:

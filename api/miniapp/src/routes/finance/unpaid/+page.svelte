@@ -1,10 +1,22 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
-  import { fetchUnpaid, type UserRecord } from '#lib/api/index.ts';
+  import {
+    fetchFinanceSummary,
+    fetchUnpaid,
+    payUnpaidUser,
+    type FinanceSummary,
+    type UserRecord,
+  } from '#lib/api/index.ts';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Pager from '#lib/components/Pager.svelte';
-  import { formatFullName, pluralize } from '#lib/format.ts';
+  import {
+    formatFullName,
+    formatMoney,
+    pluralize,
+  } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
+  import { toast } from '#lib/toast.svelte.ts';
 
   const PAGE_SIZE = 30;
 
@@ -13,6 +25,10 @@
   let page = $state(0);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let summary = $state<FinanceSummary | null>(null);
+  let selectedUser = $state<UserRecord | null>(null);
+  let paying = $state(false);
+  let actionError = $state<string | null>(null);
 
   function titleFor(user: UserRecord): string {
     return (
@@ -30,18 +46,69 @@
     return parts.join(' · ');
   }
 
+  function confirmBody(user: UserRecord): string {
+    const name = formatFullName(user) || '—';
+    const tag = user.username ? `@${user.username}` : 'не указан';
+    const amount = summary
+      ? formatMoney(summary.fee_amount_minor, summary.currency)
+      : '—';
+    return `Имя и фамилия: ${name}\nТег: ${tag}\nСумма: ${amount}\n\nЗасчитать ручной перевод?`;
+  }
+
   async function load(targetPage: number): Promise<void> {
     loading = true;
     error = null;
     try {
-      const data = await fetchUnpaid(PAGE_SIZE, targetPage * PAGE_SIZE);
+      const [data, finance] = await Promise.all([
+        fetchUnpaid(PAGE_SIZE, targetPage * PAGE_SIZE),
+        fetchFinanceSummary(),
+      ]);
       items = data.items;
       total = data.total;
       page = targetPage;
+      summary = finance;
     } catch (err) {
       error = session.errorMessage(err);
     } finally {
       loading = false;
+    }
+  }
+
+  function openConfirm(user: UserRecord): void {
+    if (!summary?.available || paying) {
+      actionError =
+        'Сначала настройте сумму взноса в настройках финансов.';
+      return;
+    }
+    actionError = null;
+    selectedUser = user;
+  }
+
+  async function confirmPayment(): Promise<void> {
+    if (!selectedUser || paying) {
+      return;
+    }
+    const target = selectedUser;
+    paying = true;
+    actionError = null;
+    try {
+      const result = await payUnpaidUser(target.id);
+      selectedUser = null;
+      toast.show(
+        result.status === 'already_paid'
+          ? 'Пользователь уже оплатил'
+          : 'Оплата зачислена',
+      );
+      const currentPage = page;
+      await load(currentPage);
+      if (items.length === 0 && currentPage > 0) {
+        await load(currentPage - 1);
+      }
+    } catch (err) {
+      selectedUser = null;
+      actionError = session.errorMessage(err);
+    } finally {
+      paying = false;
     }
   }
 
@@ -59,10 +126,22 @@
     <div>
       <h1 class="page-title">Не оплатили</h1>
       <p class="subtitle">
-        {total} {pluralize(total, ['гость', 'гостя', 'гостей'])}
+        {total} {pluralize(total, ['гость', 'гостя', 'гостей'])} · нажмите,
+        чтобы засчитать оплату
       </p>
     </div>
   </header>
+
+  {#if summary && !summary.available}
+    <p class="alert warn">
+      Взнос не настроен — зачисление недоступно.
+      <a href={resolve('/finance/settings')}>Настроить взнос</a>
+    </p>
+  {/if}
+
+  {#if actionError}
+    <p class="alert error" role="alert">{actionError}</p>
+  {/if}
 
   <section class="panel">
     {#if loading && items.length === 0}
@@ -90,15 +169,24 @@
       <ul class="panel-list">
         {#each items as user (user.id)}
           <li>
-            <a class="row-link" href={resolve('/users/[id]', { id: String(user.id) })}>
+            <button
+              type="button"
+              class="row-link row-button"
+              disabled={paying || !summary?.available}
+              onclick={() => openConfirm(user)}
+            >
               <span>
                 <span class="row-title">{titleFor(user)}</span>
                 <span class="row-meta">{metaFor(user)}</span>
               </span>
               <span class="row-side">
-                <span class="chevron" aria-hidden="true">›</span>
+                {#if summary?.available}
+                  <span class="amount">
+                    {formatMoney(summary.fee_amount_minor, summary.currency)}
+                  </span>
+                {/if}
               </span>
-            </a>
+            </button>
           </li>
         {/each}
       </ul>
@@ -111,4 +199,19 @@
       />
     {/if}
   </section>
+
+  <ConfirmDialog
+    open={selectedUser !== null}
+    title="Засчитать перевод?"
+    body={selectedUser ? confirmBody(selectedUser) : ''}
+    confirmLabel="Засчитать"
+    cancelLabel="Отмена"
+    busy={paying}
+    onConfirm={() => void confirmPayment()}
+    onCancel={() => {
+      if (!paying) {
+        selectedUser = null;
+      }
+    }}
+  />
 </div>

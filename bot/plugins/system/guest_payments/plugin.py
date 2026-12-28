@@ -42,8 +42,8 @@ class Plugin:
             )
         except FeeConfigError as exc:
             fee = None
-            _LOG.warning("Guest payments section disabled: %s", exc)
-        self._fee = fee
+            if self._ctx.services.settings.get_guest_fee_config() is None:
+                _LOG.warning("Guest payments section disabled: %s", exc)
         self._controller = GuestPaymentsController(self._ctx, fee)
         self._startup_task: Optional[asyncio.Task[None]] = None
 
@@ -51,7 +51,7 @@ class Plugin:
         return None
 
     def admin_menu_button(self):
-        if self._fee is None:
+        if self._controller.current_fee() is None:
             return None
         return ("💰 Оплаты", "guest_payments:menu")
 

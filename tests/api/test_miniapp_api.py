@@ -670,6 +670,37 @@ def test_miniapp_finance_manual_statement_and_cancel(miniapp, monkeypatch):
     assert {item["id"] for item in r.json()["items"]} == {3, 4}
 
     r = client.post(
+        "/miniapp/finance/unpaid/3/pay", headers=headers
+    )
+    assert r.status_code == 200
+    paid = r.json()
+    assert paid["status"] == "created"
+    assert paid["payment"]["user_id"] == 3
+    assert paid["payment"]["amount_minor"] == 500000
+    assert paid["payment"]["source"] == "manual"
+    assert paid["payment"]["payer_details"] == "Bob @bob"
+
+    r = client.post(
+        "/miniapp/finance/unpaid/3/pay", headers=headers
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "already_paid"
+
+    r = client.post(
+        "/miniapp/finance/unpaid/999/pay", headers=headers
+    )
+    assert r.status_code == 404
+    r = client.post(
+        "/miniapp/finance/unpaid/1/pay", headers=headers
+    )
+    assert r.status_code == 409
+
+    r = client.get("/miniapp/finance", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["unpaid_count"] == 1
+    assert r.json()["payments_count"] == 2
+
+    r = client.post(
         "/miniapp/finance/statements/analyze",
         headers=headers,
         files={"file": ("statement.txt", b"%PDF-1.4 fake", "text/plain")},
@@ -681,3 +712,68 @@ def test_miniapp_finance_manual_statement_and_cancel(miniapp, monkeypatch):
         files={"file": ("statement.pdf", b"not a pdf", "application/pdf")},
     )
     assert r.status_code == 422
+
+
+def test_miniapp_finance_settings(miniapp, monkeypatch):
+    client, services = miniapp
+    monkeypatch.setenv("GUEST_FEE_AMOUNT", "")
+    monkeypatch.setenv("GUEST_FEE_CURRENCY", "KZT")
+    monkeypatch.setenv("GUEST_FEE_TOLERANCE_PERCENT", "10")
+    _seed_admin(services, 1)
+    headers = _init_headers(1)
+
+    r = client.get("/miniapp/finance/settings", headers=headers)
+    assert r.status_code == 200
+    assert r.json() == {
+        "fee_amount": "",
+        "tolerance_percent": "10",
+        "currency": "KZT",
+        "available": False,
+    }
+
+    r = client.put(
+        "/miniapp/finance/settings",
+        headers=headers,
+        json={"fee_amount": "7500", "tolerance_percent": "15"},
+    )
+    assert r.status_code == 200
+    assert r.json() == {
+        "fee_amount": "7500",
+        "tolerance_percent": "15",
+        "currency": "KZT",
+        "available": True,
+    }
+
+    r = client.get("/miniapp/finance", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["available"] is True
+    assert r.json()["fee_amount_minor"] == 750000
+    assert r.json()["tolerance_percent"] == "15"
+
+    r = client.put(
+        "/miniapp/finance/settings",
+        headers=headers,
+        json={"fee_amount": "7500", "tolerance_percent": "50"},
+    )
+    assert r.status_code == 422
+    assert "Отклонение" in r.json()["detail"]
+
+    r = client.put(
+        "/miniapp/finance/settings",
+        headers=headers,
+        json={"fee_amount": "abc", "tolerance_percent": "10"},
+    )
+    assert r.status_code == 422
+
+    r = client.get("/miniapp/finance/settings", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["fee_amount"] == "7500"
+    assert r.json()["tolerance_percent"] == "15"
+
+    # DB settings override env values.
+    monkeypatch.setenv("GUEST_FEE_AMOUNT", "5000")
+    monkeypatch.setenv("GUEST_FEE_TOLERANCE_PERCENT", "10")
+    fee = services.settings.get_guest_fee_config()
+    assert fee is not None
+    assert fee.amount_minor == 750000
+    assert str(fee.tolerance_percent) == "15"

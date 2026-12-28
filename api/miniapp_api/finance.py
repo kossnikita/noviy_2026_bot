@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from api.deps import ServicesDep
 from api.miniapp_api.common import (
     candidate_out,
+    finance_settings_out,
     finance_summary,
     payment_out,
     payment_view_out,
@@ -16,6 +17,8 @@ from api.miniapp_api.common import (
 )
 from api.schemas import (
     MiniAppCandidateLookupOut,
+    MiniAppFinanceSettingsOut,
+    MiniAppFinanceSettingsPatch,
     MiniAppFinanceSummaryOut,
     MiniAppLookupRequest,
     MiniAppManualPaymentRequest,
@@ -30,7 +33,7 @@ from api.schemas import (
     UserOut,
 )
 from core.context import Services
-from core.services.guest_payments.fee import FeeConfig
+from core.services.guest_payments.fee import FeeConfig, FeeConfigError
 from core.services.guest_payments.statement import (
     MAX_PDF_BYTES,
     has_pdf_magic,
@@ -147,6 +150,56 @@ def get_finance_summary(
     return finance_summary(services)
 
 
+def _finance_settings_error(exc: FeeConfigError) -> HTTPException:
+    text = str(exc)
+    if "TOLERANCE" in text:
+        detail = "Отклонение должно быть числом от 0 до 49,99%."
+    elif "CURRENCY" in text:
+        detail = "Валюта взноса настроена неверно."
+    elif (
+        "AMOUNT" in text
+        or "Amount" in text
+        or "decimal" in text.lower()
+        or "separator" in text.lower()
+        or "digits" in text.lower()
+    ):
+        detail = "Сумма взноса должна быть положительным числом."
+    else:
+        detail = "Проверьте сумму взноса и отклонение."
+    return HTTPException(status_code=422, detail=detail)
+
+
+@router.get("/settings", response_model=MiniAppFinanceSettingsOut)
+def get_finance_settings(
+    request: Request, services: ServicesDep
+) -> MiniAppFinanceSettingsOut:
+    require_admin(request)
+    return finance_settings_out(services)
+
+
+@router.put("/settings", response_model=MiniAppFinanceSettingsOut)
+def update_finance_settings(
+    payload: MiniAppFinanceSettingsPatch,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppFinanceSettingsOut:
+    actor = require_admin(request)
+    try:
+        fee = services.settings.set_guest_fee_settings(
+            payload.fee_amount, payload.tolerance_percent
+        )
+    except FeeConfigError as exc:
+        raise _finance_settings_error(exc) from exc
+    logger.info(
+        "MiniApp finance settings updated actor_id=%s fee_amount_minor=%s currency=%s tolerance=%s",
+        actor.id,
+        fee.amount_minor,
+        fee.currency_code,
+        fee.tolerance_percent,
+    )
+    return finance_settings_out(services)
+
+
 @router.post(
     "/manual/lookup", response_model=MiniAppCandidateLookupOut
 )
@@ -156,7 +209,7 @@ def manual_lookup(
     services: ServicesDep,
 ) -> MiniAppCandidateLookupOut:
     require_admin(request)
-    require_fee_config()
+    require_fee_config(services)
     lookup = services.guest_payments_workflow.find_candidate(
         payload.query
     )
@@ -170,7 +223,7 @@ def manual_payment(
     services: ServicesDep,
 ) -> MiniAppPaymentActionOut:
     actor = require_admin(request)
-    fee = require_fee_config()
+    fee = require_fee_config(services)
     lookup = services.guest_payments_workflow.find_candidate(payload.query)
     if lookup.status == "not_found" or lookup.candidate is None:
         raise HTTPException(
@@ -219,7 +272,7 @@ async def analyze_statement(
     file: UploadFile = File(...),
 ) -> MiniAppStatementAnalysisOut:
     require_admin(request)
-    fee = require_fee_config()
+    fee = require_fee_config(services)
     metadata_error = validate_pdf_metadata(
         file.filename, file.content_type, file.size
     )
@@ -265,7 +318,7 @@ def confirm_statement_row(
     services: ServicesDep,
 ) -> MiniAppPaymentActionOut:
     actor = require_admin(request)
-    fee = require_fee_config()
+    fee = require_fee_config(services)
     result = (
         services.guest_payments_workflow.confirm_statement_charge(
             user_id=payload.user_id,
@@ -414,4 +467,51 @@ def list_unpaid(
     return MiniAppUnpaidPage(
         items=[UserOut.model_validate(user) for user in users],
         total=total,
+    )
+
+
+@router.post(
+    "/unpaid/{user_id}/pay", response_model=MiniAppPaymentActionOut
+)
+def pay_unpaid_user(
+    user_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppPaymentActionOut:
+    actor = require_admin(request)
+    fee = require_fee_config(services)
+    user = services.users.get(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if user.is_admin:
+        raise HTTPException(
+            status_code=409,
+            detail="Администратор не входит в список оплат",
+        )
+    name = " ".join(
+        part
+        for part in (
+            (user.first_name or "").strip(),
+            (user.last_name or "").strip(),
+        )
+        if part
+    )
+    tag = f"@{user.username}" if user.username else ""
+    details = " ".join(part for part in (name, tag) if part).strip()
+    result = services.guest_payments_workflow.confirm_manual_user_payment(
+        user_id=int(user.id),
+        fee=fee,
+        actor_id=int(actor.id),
+        payer_details=details or f"ID {user.id}",
+    )
+    logger.info(
+        "MiniApp unpaid user payment actor_id=%s user_id=%s status=%s",
+        actor.id,
+        user.id,
+        result.status,
+    )
+    return _action_out(
+        services,
+        result.status,
+        int(result.payment.id) if result.payment is not None else None,
     )

@@ -309,6 +309,24 @@ class GuestPaymentsWorkflowService:
             created_by=actor_id,
         )
 
+    def confirm_manual_user_payment(
+        self,
+        *,
+        user_id: int,
+        fee: FeeConfig,
+        actor_id: int,
+        payer_details: Optional[str] = None,
+    ) -> GuestPaymentRecordResult:
+        return self.payments.record_payment(
+            user_id=int(user_id),
+            amount_minor=fee.amount_minor,
+            currency=fee.currency_code,
+            guests_covered=1,
+            source="manual",
+            payer_details=(payer_details or "").strip() or None,
+            created_by=actor_id,
+        )
+
     def confirm_manual_payment(
         self,
         query_text: str,
@@ -317,14 +335,11 @@ class GuestPaymentsWorkflowService:
         *,
         actor_id: int,
     ) -> GuestPaymentRecordResult:
-        return self.payments.record_payment(
+        return self.confirm_manual_user_payment(
             user_id=candidate.user_id,
-            amount_minor=fee.amount_minor,
-            currency=fee.currency_code,
-            guests_covered=1,
-            source="manual",
+            fee=fee,
+            actor_id=actor_id,
             payer_details=query_text,
-            created_by=actor_id,
         )
 
     def _paid_view(self, payment: GuestPayment) -> PaidPaymentView:

@@ -17,9 +17,16 @@ from core.constants import (
     SettingKey,
 )
 from core.db import Db
+from core.env import get_env
 from core.errors import ServiceError
 from core.models import Chat, DeliveryJob, Setting
 from core.services.common import parse_int, setting_value, upsert_setting, utcnow
+from core.services.guest_payments.fee import (
+    FeeConfig,
+    FeeConfigError,
+    format_decimal_plain,
+    parse_fee_config,
+)
 from core.sqlutil import insert_on_conflict_do_nothing
 
 logger = logging.getLogger("core.services.settings")
@@ -171,6 +178,63 @@ class SettingsService:
     def get_tracks_accepting_enabled(self) -> bool:
         raw = self.get(SettingKey.TRACKS_ACCEPTING_ENABLED, "1")
         return self._parse_bool(raw, default=True)
+
+    def _raw_guest_fee_values(self) -> tuple[str, str, str]:
+        amount = self.get(SettingKey.GUEST_FEE_AMOUNT)
+        if amount is None or not str(amount).strip():
+            amount = get_env("GUEST_FEE_AMOUNT") or ""
+        currency = get_env("GUEST_FEE_CURRENCY") or "KZT"
+        tolerance = self.get(SettingKey.GUEST_FEE_TOLERANCE_PERCENT)
+        if tolerance is None or not str(tolerance).strip():
+            tolerance = get_env("GUEST_FEE_TOLERANCE_PERCENT") or "10"
+        return (
+            str(amount).strip(),
+            str(currency).strip() or "KZT",
+            str(tolerance).strip() or "10",
+        )
+
+    def get_guest_fee_settings(self) -> tuple[str, str, str]:
+        amount, currency, tolerance = self._raw_guest_fee_values()
+        try:
+            fee = parse_fee_config(amount, currency, tolerance)
+        except FeeConfigError:
+            return amount, currency, tolerance
+        return (
+            format_decimal_plain(fee.amount),
+            fee.currency_code,
+            format_decimal_plain(fee.tolerance_percent),
+        )
+
+    def get_guest_fee_config(self) -> Optional[FeeConfig]:
+        amount, currency, tolerance = self._raw_guest_fee_values()
+        try:
+            return parse_fee_config(amount, currency, tolerance)
+        except FeeConfigError:
+            return None
+
+    def set_guest_fee_settings(
+        self, amount_raw: str, tolerance_raw: str
+    ) -> FeeConfig:
+        _, currency, _ = self._raw_guest_fee_values()
+        fee = parse_fee_config(amount_raw, currency, tolerance_raw)
+        amount_value = format_decimal_plain(fee.amount)
+        tolerance_value = format_decimal_plain(fee.tolerance_percent)
+
+        def _impl(s: Session) -> None:
+            upsert_setting(s, SettingKey.GUEST_FEE_AMOUNT, amount_value)
+            upsert_setting(
+                s,
+                SettingKey.GUEST_FEE_TOLERANCE_PERCENT,
+                tolerance_value,
+            )
+
+        self.db.run_tx(_impl, keys=("setting:guest_fee",), retries=4)
+        logger.info(
+            "Guest fee settings updated amount=%s tolerance=%s",
+            amount_value,
+            tolerance_value,
+        )
+        return fee
 
     def is_tracks_paused(self) -> bool:
         return not self.get_tracks_accepting_enabled()

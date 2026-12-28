@@ -50,6 +50,13 @@ export interface UsersSummary {
   banned: number;
 }
 
+export interface FinanceSettings {
+  fee_amount: string;
+  tolerance_percent: string;
+  currency: string;
+  available: boolean;
+}
+
 export interface FinanceSummary {
   available: boolean;
   fee_amount_minor?: number | null;

@@ -8,14 +8,17 @@
     setTrackAcceptance,
     type Overview,
   } from '#lib/api/index.ts';
-  import ChannelSwitch from '#lib/components/ChannelSwitch.svelte';
+  import Toggle from '#lib/components/Toggle.svelte';
   import {
     financeSummaryText,
     trackAcceptanceState,
-    trackTimerNote,
     usersSummaryText,
   } from '#lib/domain.ts';
-  import { formatDurationMs, formatMoney, pluralize } from '#lib/format.ts';
+  import {
+    formatMoney,
+    formatTimestamp,
+    pluralize,
+  } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
 
@@ -28,6 +31,28 @@
   const trackState = $derived(
     overview ? trackAcceptanceState(overview.tracks) : null,
   );
+
+  const tracksMeta = $derived.by(() => {
+    if (!overview) {
+      return '';
+    }
+    const count = `${overview.tracks.total} ${pluralize(
+      overview.tracks.total,
+      ['трек', 'трека', 'треков'],
+    )}`;
+    if (overview.tracks.closed) {
+      return `${count} · закрыт по таймеру`;
+    }
+    if (!overview.tracks.accepting_enabled) {
+      return `${count} · приём приостановлен`;
+    }
+    if (overview.tracks.close_at_ts) {
+      return `${count} · приём открыт до ${formatTimestamp(
+        overview.tracks.close_at_ts,
+      )}`;
+    }
+    return `${count} · приём открыт`;
+  });
 
   async function load(): Promise<void> {
     loading = true;
@@ -114,20 +139,6 @@
 </svelte:head>
 
 <div class="screen">
-  <header class="screen-head">
-    <div>
-      <h1 class="home-title">Пульт</h1>
-      {#if session.user}
-        <p class="subtitle">
-          {session.user.first_name || session.user.username || 'Администратор'}
-          {#if session.user.username}
-            · @{session.user.username}
-          {/if}
-        </p>
-      {/if}
-    </div>
-  </header>
-
   {#if loading && !overview}
     <section class="panel panel-padded">
       <div class="loading-line" aria-hidden="true"></div>
@@ -147,78 +158,47 @@
       <p class="alert error" role="alert">{actionError}</p>
     {/if}
 
-    <section aria-labelledby="management-label">
-      <h2 class="group-label" id="management-label">Управление</h2>
-      <div class="panel">
-        <ul class="panel-list">
-          <li>
-            <ChannelSwitch
+    <section class="panel" aria-label="Разделы">
+      <ul class="panel-list">
+        <li>
+          <div class="category-row">
+            <a class="category-link" href={resolve('/users')}>
+              <span>
+                <span class="row-title">Пользователи</span>
+                <span class="row-meta">
+                  {usersSummaryText(overview.users)} · приём новых {overview.access.allow_new_users ? 'открыт' : 'закрыт'}
+                </span>
+              </span>
+              <span class="chevron" aria-hidden="true">›</span>
+            </a>
+            <Toggle
               checked={overview.access.allow_new_users}
               busy={pending === 'new-users'}
               disabled={pending !== null && pending !== 'new-users'}
               label="Приём новых пользователей"
-              description={overview.access.allow_new_users
-                ? 'Новые пользователи могут запускать бота'
-                : 'Новые пользователи не принимаются'}
-              lamp={overview.access.allow_new_users ? 'on' : 'off'}
               onChange={(next) => void toggleAccess('new-users', next)}
             />
-          </li>
-          <li>
-            <ChannelSwitch
-              checked={overview.access.guest_features_enabled}
-              busy={pending === 'guest-features'}
-              disabled={pending !== null && pending !== 'guest-features'}
-              label="Гостевые команды и медиа"
-              description={overview.access.guest_features_enabled
-                ? 'Команды и медиа для гостей включены'
-                : 'Команды и медиа для гостей выключены'}
-              lamp={overview.access.guest_features_enabled ? 'on' : 'off'}
-              onChange={(next) => void toggleAccess('guest-features', next)}
-            />
-          </li>
-          <li>
-            <ChannelSwitch
+          </div>
+        </li>
+        <li>
+          <div class="category-row">
+            <a class="category-link" href={resolve('/tracks')}>
+              <span>
+                <span class="row-title">Треки</span>
+                <span class="row-meta">{tracksMeta}</span>
+              </span>
+              <span class="chevron" aria-hidden="true">›</span>
+            </a>
+            <Toggle
               checked={trackState.checked}
               busy={pending === 'tracks'}
               disabled={trackState.disabled || (pending !== null && pending !== 'tracks')}
               label="Приём новых треков"
-              description={trackState.description}
-              lamp={trackState.lamp}
               onChange={(next) => void toggleTracks(next)}
             />
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section aria-labelledby="sections-label">
-      <h2 class="group-label" id="sections-label">Разделы</h2>
-      <div class="panel">
-        <div class="panel-list">
-          <a class="row-link" href={resolve('/users')}>
-            <span>
-              <span class="row-title">Пользователи</span>
-              <span class="row-meta">
-                {usersSummaryText(overview.users)} · админов {overview.users.admins} · заблокировано {overview.users.banned}
-              </span>
-            </span>
-            <span class="row-side">
-              <span class="chevron" aria-hidden="true">›</span>
-            </span>
-          </a>
-          <a class="row-link" href={resolve('/tracks')}>
-            <span>
-              <span class="row-title">Треки</span>
-              <span class="row-meta">
-                {overview.tracks.total}
-                {pluralize(overview.tracks.total, ['трек', 'трека', 'треков'])} · лимит {overview.tracks.max_tracks_per_user === 0 ? 'без ограничений' : overview.tracks.max_tracks_per_user} · до {formatDurationMs(overview.tracks.max_track_duration_ms)}
-              </span>
-            </span>
-            <span class="row-side">
-              <span class="chevron" aria-hidden="true">›</span>
-            </span>
-          </a>
+          </div>
+        </li>
+        <li>
           <a class="row-link" href={resolve('/finance')}>
             <span>
               <span class="row-title">Финансы</span>
@@ -236,11 +216,27 @@
               <span class="chevron" aria-hidden="true">›</span>
             </span>
           </a>
-        </div>
-      </div>
-      <p class="section-note">
-        {trackTimerNote(overview.tracks)}
-      </p>
+        </li>
+        <li>
+          <div class="flag-row">
+            <span class="flag-text">
+              <span class="flag-title">Гостевые команды и медиа</span>
+              <span class="flag-desc">
+                {overview.access.guest_features_enabled
+                  ? 'Включены'
+                  : 'Выключены'}
+              </span>
+            </span>
+            <Toggle
+              checked={overview.access.guest_features_enabled}
+              busy={pending === 'guest-features'}
+              disabled={pending !== null && pending !== 'guest-features'}
+              label="Гостевые команды и медиа"
+              onChange={(next) => void toggleAccess('guest-features', next)}
+            />
+          </div>
+        </li>
+      </ul>
     </section>
   {/if}
 </div>

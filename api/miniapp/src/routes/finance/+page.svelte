@@ -63,11 +63,14 @@
       <section class="panel notice">
         <h2>Финансы не настроены</h2>
         <p>
-          На сервере не задан взнос гостя. Проверьте параметры
-          <span class="mono">GUEST_FEE_AMOUNT</span>,
-          <span class="mono">GUEST_FEE_CURRENCY</span> и
-          <span class="mono">GUEST_FEE_TOLERANCE_PERCENT</span>.
+          Укажите сумму взноса и допустимое отклонение — после этого станут
+          доступны ручные оплаты и разбор выписок.
         </p>
+        <div class="actions">
+          <a class="btn primary" href={resolve('/finance/settings')}>
+            Настроить взнос
+          </a>
+        </div>
       </section>
     {:else}
       <section class="panel">
@@ -147,6 +150,23 @@
               </span>
             </a>
           </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="finance-settings-label">
+        <h2 class="group-label" id="finance-settings-label">Настройки</h2>
+        <div class="panel">
+          <a class="row-link" href={resolve('/finance/settings')}>
+            <span>
+              <span class="row-title">Взнос и отклонение</span>
+              <span class="row-meta">
+                {formatMoney(summary.fee_amount_minor, summary.currency)} · ±{summary.tolerance_percent}%
+              </span>
+            </span>
+            <span class="row-side">
+              <span class="chevron" aria-hidden="true">›</span>
+            </span>
+          </a>
         </div>
       </section>
     {/if}

@@ -3106,6 +3106,66 @@
         }
       }
     },
+    "/miniapp/finance/settings": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Get Finance Settings",
+        "operationId": "get_finance_settings_miniapp_finance_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppFinanceSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Update Finance Settings",
+        "operationId": "update_finance_settings_miniapp_finance_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MiniAppFinanceSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppFinanceSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/miniapp/finance/manual/lookup": {
       "post": {
         "tags": [
@@ -3569,6 +3629,48 @@
           }
         }
       }
+    },
+    "/miniapp/finance/unpaid/{user_id}/pay": {
+      "post": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Pay Unpaid User",
+        "operationId": "pay_unpaid_user_miniapp_finance_unpaid__user_id__pay_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppPaymentActionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3954,6 +4056,57 @@
           "user_id"
         ],
         "title": "MiniAppCandidateOut"
+      },
+      "MiniAppFinanceSettingsOut": {
+        "properties": {
+          "fee_amount": {
+            "type": "string",
+            "title": "Fee Amount"
+          },
+          "tolerance_percent": {
+            "type": "string",
+            "title": "Tolerance Percent"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fee_amount",
+          "tolerance_percent",
+          "currency",
+          "available"
+        ],
+        "title": "MiniAppFinanceSettingsOut"
+      },
+      "MiniAppFinanceSettingsPatch": {
+        "properties": {
+          "fee_amount": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Fee Amount"
+          },
+          "tolerance_percent": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Tolerance Percent"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fee_amount",
+          "tolerance_percent"
+        ],
+        "title": "MiniAppFinanceSettingsPatch"
       },
       "MiniAppFinanceSummaryOut": {
         "properties": {
