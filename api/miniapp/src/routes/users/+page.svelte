@@ -3,6 +3,9 @@
   import { resolve } from '$app/paths';
   import { fetchUsers, type UserRecord } from '#lib/api/index.ts';
   import Pager from '#lib/components/Pager.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { formatFullName, pluralize } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
 
@@ -98,7 +101,11 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Пользователи</h1>
-      {#if !loading || total > 0}
+      {#if loading && items.length === 0}
+        <p class="subtitle">
+          <Skeleton width="118px" height={11} />
+        </p>
+      {:else}
         <p class="subtitle">
           {total} {pluralize(total, ['пользователь', 'пользователя', 'пользователей'])}
         </p>
@@ -128,12 +135,15 @@
     </div>
   </div>
 
-  <section class="panel" aria-label="Список пользователей">
+  <section
+    class="panel"
+    aria-label="Список пользователей"
+    aria-busy={loading && items.length > 0}
+  >
     {#if loading && items.length === 0}
-      <div class="panel-padded">
-        <div class="loading-line" aria-hidden="true"></div>
-        <p class="subtitle">Загрузка пользователей…</p>
-      </div>
+      <SkeletonRegion label="Загрузка пользователей…" class="">
+        <SkeletonList rows={6} trailing="chevron" pager />
+      </SkeletonRegion>
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>
@@ -154,9 +164,6 @@
         <div class="panel-padded">
           <p class="alert error" role="alert">{error}</p>
         </div>
-      {/if}
-      {#if loading}
-        <div class="loading-line" aria-hidden="true"></div>
       {/if}
       <ul class="panel-list">
         {#each items as user (user.id)}

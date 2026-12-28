@@ -230,29 +230,97 @@ p {
   display: block;
 }
 
-.loading-line {
-  position: relative;
-  height: 2px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+.skeleton-block {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
-.loading-line::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 38%;
-  background: var(--accent);
-  animation: loading-line 1.2s ease-in-out infinite;
+.skeleton-block.strong {
+  background: color-mix(in srgb, var(--ink) 13%, transparent);
 }
 
-@keyframes loading-line {
-  from {
-    transform: translateX(-110%);
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
-  to {
-    transform: translateX(280%);
+  50% {
+    opacity: 0.55;
   }
+}
+
+.skeleton-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.skeleton-row-side {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.skeleton-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.skeleton-field-control {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeleton-field-control.inline {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.skeleton-control-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.skeleton-action {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.skeleton-home-text {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.flag-row > .skeleton-home-text {
+  flex: 1;
+}
+
+.skeleton-home .category-link {
+  pointer-events: none;
+}
+
+.skeleton-home .category-link:hover {
+  background: transparent;
+}
+
+.skeleton-toggle {
+  display: inline-flex;
+  flex: none;
+  margin-right: 14px;
+}
+
+.skeleton-layout-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .channel-row {
@@ -1067,7 +1135,8 @@ dialog.sheet::backdrop {
     animation-iteration-count: 1 !important;
   }
 
-  .loading-line::after {
-    display: none;
+  .skeleton-block {
+    animation: none;
+    opacity: 0.72;
   }
 }

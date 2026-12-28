@@ -3,6 +3,9 @@
   import { resolve } from '$app/paths';
   import { fetchPayments, type Payment } from '#lib/api/index.ts';
   import Pager from '#lib/components/Pager.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { formatDateTime, formatMoney, pluralize, userDisplayName } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
 
@@ -46,18 +49,23 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Оплатившие</h1>
-      <p class="subtitle">
-        {total} {pluralize(total, ['оплата', 'оплаты', 'оплат'])}
-      </p>
+      {#if loading && items.length === 0}
+        <p class="subtitle">
+          <Skeleton width="94px" height={11} />
+        </p>
+      {:else}
+        <p class="subtitle">
+          {total} {pluralize(total, ['оплата', 'оплаты', 'оплат'])}
+        </p>
+      {/if}
     </div>
   </header>
 
-  <section class="panel">
+  <section class="panel" aria-busy={loading && items.length > 0}>
     {#if loading && items.length === 0}
-      <div class="panel-padded">
-        <div class="loading-line" aria-hidden="true"></div>
-        <p class="subtitle">Загрузка оплат…</p>
-      </div>
+      <SkeletonRegion label="Загрузка оплат…" class="">
+        <SkeletonList rows={6} trailing="amount-chevron" pager />
+      </SkeletonRegion>
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>

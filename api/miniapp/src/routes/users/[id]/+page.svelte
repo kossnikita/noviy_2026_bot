@@ -4,6 +4,10 @@
   import { resolve } from '$app/paths';
   import { fetchUser, updateUser, type UserPatch, type UserRecord } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonDetails from '#lib/components/SkeletonDetails.svelte';
+  import SkeletonField from '#lib/components/SkeletonField.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import Toggle from '#lib/components/Toggle.svelte';
   import { formatDateTime, userDisplayName } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
@@ -129,10 +133,50 @@
   </header>
 
   {#if loading && !user}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка пользователя…</p>
-    </section>
+    <SkeletonRegion label="Загрузка пользователя…" class="stack">
+      <section class="panel">
+        <div class="identity">
+          <Skeleton width="46%" height={18} tone="strong" />
+          <Skeleton width="56%" height={11} />
+          <span class="identity-stamps">
+            <Skeleton width="54px" height={20} radius={2} />
+            <Skeleton width="96px" height={20} radius={2} />
+          </span>
+        </div>
+        <div class="divider"></div>
+        <SkeletonDetails rows={2} />
+      </section>
+
+      <section class="panel">
+        <div class="form">
+          <SkeletonField labelWidth="24%" />
+          <SkeletonField labelWidth="14%" />
+          <SkeletonField labelWidth="20%" />
+          <div>
+            <div class="flag-row">
+              <span class="flag-text skeleton-home-text">
+                <Skeleton width="44%" height={15} tone="strong" />
+                <Skeleton width="86%" height={11} />
+              </span>
+              <Skeleton width="44px" height={24} radius={4} />
+            </div>
+            <div class="divider"></div>
+            <div class="flag-row">
+              <span class="flag-text skeleton-home-text">
+                <Skeleton width="36%" height={15} tone="strong" />
+                <Skeleton width="92%" height={11} />
+              </span>
+              <Skeleton width="44px" height={24} radius={4} />
+            </div>
+          </div>
+          <div class="actions">
+            <span class="skeleton-action">
+              <Skeleton height={44} radius={6} />
+            </span>
+          </div>
+        </div>
+      </section>
+    </SkeletonRegion>
   {:else if loadError && !user}
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>

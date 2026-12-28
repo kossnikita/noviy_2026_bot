@@ -21,6 +21,8 @@
   } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
 
   let overview = $state<Overview | null>(null);
   let loading = $state(true);
@@ -140,10 +142,72 @@
 
 <div class="screen">
   {#if loading && !overview}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка состояния…</p>
-    </section>
+    <SkeletonRegion label="Загрузка состояния…" class="stack">
+      <section class="panel skeleton-home">
+        <ul class="panel-list">
+          <li>
+            <div class="category-row">
+              <div class="category-link">
+                <span class="skeleton-home-text">
+                  <Skeleton width="42%" height={15} tone="strong" />
+                  <Skeleton width="76%" height={11} />
+                </span>
+                <Skeleton width="16px" height={16} />
+              </div>
+              <span class="skeleton-toggle">
+                <Skeleton width="44px" height={24} radius={4} />
+              </span>
+            </div>
+          </li>
+          <li>
+            <div class="category-row">
+              <div class="category-link">
+                <span class="skeleton-home-text">
+                  <Skeleton width="26%" height={15} tone="strong" />
+                  <Skeleton width="68%" height={11} />
+                </span>
+                <Skeleton width="16px" height={16} />
+              </div>
+              <span class="skeleton-toggle">
+                <Skeleton width="44px" height={24} radius={4} />
+              </span>
+            </div>
+          </li>
+          <li>
+            <div class="row-static">
+              <span class="skeleton-home-text">
+                <Skeleton width="32%" height={15} tone="strong" />
+                <Skeleton width="58%" height={11} />
+              </span>
+              <span class="skeleton-row-side">
+                <Skeleton width="68px" height={12} />
+                <Skeleton width="16px" height={16} />
+              </span>
+            </div>
+          </li>
+          <li>
+            <div class="row-static">
+              <span class="skeleton-home-text">
+                <Skeleton width="36%" height={15} tone="strong" />
+                <Skeleton width="70%" height={11} />
+              </span>
+              <span class="skeleton-row-side">
+                <Skeleton width="16px" height={16} />
+              </span>
+            </div>
+          </li>
+          <li>
+            <div class="flag-row">
+              <span class="skeleton-home-text">
+                <Skeleton width="64%" height={15} tone="strong" />
+                <Skeleton width="30%" height={11} />
+              </span>
+              <Skeleton width="44px" height={24} radius={4} />
+            </div>
+          </li>
+        </ul>
+      </section>
+    </SkeletonRegion>
   {:else if loadError && !overview}
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>

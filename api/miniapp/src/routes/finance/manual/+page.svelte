@@ -14,6 +14,8 @@
     formatMoney,
     userDisplayName,
   } from '#lib/format.ts';
+  import SkeletonField from '#lib/components/SkeletonField.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { session } from '#lib/session.svelte.ts';
 
   let summary = $state<FinanceSummary | null>(null);
@@ -104,10 +106,13 @@
   </header>
 
   {#if loadingSummary && !summary}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Проверяем настройки взноса…</p>
-    </section>
+    <SkeletonRegion label="Проверяем настройки взноса…" class="stack">
+      <section class="panel">
+        <div class="form">
+          <SkeletonField labelWidth="30%" inlineButton />
+        </div>
+      </section>
+    </SkeletonRegion>
   {:else if summaryError && !summary}
     <section class="panel notice">
       <p class="alert error" role="alert">{summaryError}</p>

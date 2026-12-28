@@ -10,6 +10,9 @@
   } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Pager from '#lib/components/Pager.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import {
     formatFullName,
     formatMoney,
@@ -125,10 +128,16 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Не оплатили</h1>
-      <p class="subtitle">
-        {total} {pluralize(total, ['гость', 'гостя', 'гостей'])} · нажмите,
-        чтобы засчитать оплату
-      </p>
+      {#if loading && items.length === 0}
+        <p class="subtitle">
+          <Skeleton width="196px" height={11} />
+        </p>
+      {:else}
+        <p class="subtitle">
+          {total} {pluralize(total, ['гость', 'гостя', 'гостей'])} · нажмите,
+          чтобы засчитать оплату
+        </p>
+      {/if}
     </div>
   </header>
 
@@ -143,12 +152,11 @@
     <p class="alert error" role="alert">{actionError}</p>
   {/if}
 
-  <section class="panel">
+  <section class="panel" aria-busy={loading && items.length > 0}>
     {#if loading && items.length === 0}
-      <div class="panel-padded">
-        <div class="loading-line" aria-hidden="true"></div>
-        <p class="subtitle">Загрузка списка…</p>
-      </div>
+      <SkeletonRegion label="Загрузка списка…" class="">
+        <SkeletonList rows={6} trailing="amount" pager />
+      </SkeletonRegion>
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>

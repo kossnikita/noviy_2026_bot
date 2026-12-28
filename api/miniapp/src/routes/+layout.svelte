@@ -10,6 +10,9 @@
   import { page } from '$app/state';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
 
   let { children } = $props();
   let backBound = false;
@@ -69,10 +72,15 @@
 
 <main class="app">
   {#if session.loading}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка…</p>
-    </section>
+    <SkeletonRegion label="Загрузка…" class="stack">
+      <div class="skeleton-layout-head">
+        <Skeleton width="156px" height={28} tone="strong" />
+        <Skeleton width="220px" height={11} />
+      </div>
+      <section class="panel">
+        <SkeletonList rows={4} trailing="chevron" />
+      </section>
+    </SkeletonRegion>
   {:else if !session.env?.available}
     <section class="panel notice">
       <h2>Откройте Mini App из Telegram</h2>

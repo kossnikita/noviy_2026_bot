@@ -2,6 +2,8 @@
   import type { TrackItem } from '../api';
   import { formatDateTime } from '../format';
   import Pager from './Pager.svelte';
+  import SkeletonList from './SkeletonList.svelte';
+  import SkeletonRegion from './SkeletonRegion.svelte';
 
   let {
     items,
@@ -24,11 +26,11 @@
   } = $props();
 </script>
 
-<section class="panel">
+<section class="panel" aria-busy={loading && items.length > 0}>
   {#if loading && items.length === 0}
-    <div class="panel-padded">
-      <p class="subtitle">Загрузка треков…</p>
-    </div>
+    <SkeletonRegion label="Загрузка треков…" class="">
+      <SkeletonList rows={5} trailing="index" pager />
+    </SkeletonRegion>
   {:else if error}
     <div class="panel-padded">
       <p class="alert error" role="alert">{error}</p>

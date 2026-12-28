@@ -5,6 +5,9 @@
     updateFinanceSettings,
     type FinanceSettings,
   } from '#lib/api/index.ts';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonField from '#lib/components/SkeletonField.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
 
@@ -110,7 +113,11 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Настройки финансов</h1>
-      {#if settings}
+      {#if loading && !settings}
+        <p class="subtitle">
+          <Skeleton width="196px" height={11} />
+        </p>
+      {:else if settings}
         <p class="subtitle">
           {#if settings.available}
             Валюта {settings.currency} · отклонение ±{tolerancePercent}%
@@ -123,10 +130,20 @@
   </header>
 
   {#if loading && !settings}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка настроек…</p>
-    </section>
+    <SkeletonRegion label="Загрузка настроек…" class="stack">
+      <section class="panel">
+        <div class="form">
+          <SkeletonField labelWidth="30%" />
+          <SkeletonField labelWidth="42%" />
+          <Skeleton width="84%" height={11} />
+          <div class="actions">
+            <span class="skeleton-action">
+              <Skeleton height={44} radius={6} />
+            </span>
+          </div>
+        </div>
+      </section>
+    </SkeletonRegion>
   {:else if loadError && !settings}
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>

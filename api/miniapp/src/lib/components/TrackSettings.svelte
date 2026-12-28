@@ -6,6 +6,9 @@
     toUnixSeconds,
     formatTimestamp,
   } from '../format';
+  import Skeleton from './Skeleton.svelte';
+  import SkeletonField from './SkeletonField.svelte';
+  import SkeletonRegion from './SkeletonRegion.svelte';
 
   let {
     settings,
@@ -124,9 +127,23 @@
 
 <section class="panel">
   {#if loading && !settings}
-    <div class="panel-padded">
-      <p class="subtitle">Загрузка настроек…</p>
-    </div>
+    <SkeletonRegion label="Загрузка настроек…" class="">
+      <div class="form">
+        <SkeletonField presets={5} labelWidth="58%" />
+        <SkeletonField presets={4} labelWidth="64%" />
+        <SkeletonField
+          inlineButton
+          hint={false}
+          extraHints={3}
+          labelWidth="58%"
+        />
+        <div class="actions">
+          <span class="skeleton-action">
+            <Skeleton height={44} radius={6} />
+          </span>
+        </div>
+      </div>
+    </SkeletonRegion>
   {:else if !settings}
     <div class="panel-padded">
       {#if error}

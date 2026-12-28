@@ -8,6 +8,9 @@
     type TrackSettings,
   } from '#lib/api/index.ts';
   import ChannelSwitch from '#lib/components/ChannelSwitch.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { trackAcceptanceState, trackTimerNote } from '#lib/domain.ts';
   import { formatDurationMs, pluralize } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
@@ -74,17 +77,43 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Треки</h1>
-      {#if settings}
+      {#if loading && !settings}
+        <p class="subtitle">
+          <Skeleton width="164px" height={11} />
+        </p>
+      {:else if settings}
         <p class="subtitle">{trackTimerNote(settings)}</p>
       {/if}
     </div>
   </header>
 
   {#if loading && !settings}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка состояния…</p>
-    </section>
+    <SkeletonRegion label="Загрузка состояния…" class="stack">
+      <section>
+        <div class="panel">
+          <div class="channel-row">
+            <Skeleton width="8px" height={8} radius={2} />
+            <span class="skeleton-home-text">
+              <Skeleton width="42%" height={15} tone="strong" />
+              <Skeleton width="72%" height={11} />
+            </span>
+            <Skeleton width="44px" height={24} radius={4} />
+          </div>
+        </div>
+        <div class="section-note">
+          <Skeleton width="88%" height={11} />
+        </div>
+      </section>
+
+      <section>
+        <div class="group-label">
+          <Skeleton width="64px" height={10} />
+        </div>
+        <div class="panel">
+          <SkeletonList rows={2} trailing="chevron" />
+        </div>
+      </section>
+    </SkeletonRegion>
   {:else if loadError && !settings}
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>

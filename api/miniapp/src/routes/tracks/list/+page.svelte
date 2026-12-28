@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { fetchTracks, type TrackItem } from '#lib/api/index.ts';
   import TrackList from '#lib/components/TrackList.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { pluralize } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
 
@@ -41,9 +42,15 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Список треков</h1>
-      <p class="subtitle">
-        {total} {pluralize(total, ['трек', 'трека', 'треков'])}
-      </p>
+      {#if loading && items.length === 0}
+        <p class="subtitle">
+          <Skeleton width="74px" height={11} />
+        </p>
+      {:else}
+        <p class="subtitle">
+          {total} {pluralize(total, ['трек', 'трека', 'треков'])}
+        </p>
+      {/if}
     </div>
   </header>
 

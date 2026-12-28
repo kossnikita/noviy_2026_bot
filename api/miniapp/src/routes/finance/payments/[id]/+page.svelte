@@ -9,6 +9,9 @@
     type Payment,
   } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonDetails from '#lib/components/SkeletonDetails.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import SecondUserPicker from '#lib/components/SecondUserPicker.svelte';
   import { formatDateTime, formatMoney, userDisplayName } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
@@ -77,17 +80,36 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Оплата</h1>
-      {#if payment}
+      {#if loading && !payment}
+        <p class="subtitle">
+          <Skeleton width="48px" height={11} />
+        </p>
+      {:else if payment}
         <p class="subtitle">№ {payment.id}</p>
       {/if}
     </div>
   </header>
 
   {#if loading && !payment}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка оплаты…</p>
-    </section>
+    <SkeletonRegion label="Загрузка оплаты…" class="stack">
+      <section class="panel">
+        <div class="identity">
+          <Skeleton width="44%" height={18} tone="strong" />
+          <Skeleton width="58%" height={11} />
+        </div>
+      </section>
+      <section class="panel">
+        <SkeletonDetails rows={5} />
+      </section>
+      <div class="actions">
+        <span class="skeleton-action">
+          <Skeleton height={44} radius={6} />
+        </span>
+        <span class="skeleton-action">
+          <Skeleton height={44} radius={6} />
+        </span>
+      </div>
+    </SkeletonRegion>
   {:else if loadError && !payment}
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>

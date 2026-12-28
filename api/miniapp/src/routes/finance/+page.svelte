@@ -2,6 +2,10 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { fetchFinanceSummary, type FinanceSummary } from '#lib/api/index.ts';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonDetails from '#lib/components/SkeletonDetails.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { formatMoney, pluralize } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
 
@@ -38,17 +42,49 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Финансы</h1>
-      {#if summary?.available}
+      {#if loading && !summary}
+        <p class="subtitle">
+          <Skeleton width="212px" height={11} />
+        </p>
+      {:else if summary?.available}
         <p class="subtitle">Оплаты гостей и взнос за вечеринку</p>
       {/if}
     </div>
   </header>
 
   {#if loading && !summary}
-    <section class="panel panel-padded">
-      <div class="loading-line" aria-hidden="true"></div>
-      <p class="subtitle">Загрузка финансов…</p>
-    </section>
+    <SkeletonRegion label="Загрузка финансов…" class="stack">
+      <section class="panel">
+        <SkeletonDetails rows={6} />
+      </section>
+
+      <div class="actions">
+        <span class="skeleton-action">
+          <Skeleton height={44} radius={6} />
+        </span>
+        <span class="skeleton-action">
+          <Skeleton height={44} radius={6} />
+        </span>
+      </div>
+
+      <section>
+        <div class="group-label">
+          <Skeleton width="54px" height={10} />
+        </div>
+        <div class="panel">
+          <SkeletonList rows={2} trailing="chevron" />
+        </div>
+      </section>
+
+      <section>
+        <div class="group-label">
+          <Skeleton width="82px" height={10} />
+        </div>
+        <div class="panel">
+          <SkeletonList rows={1} trailing="chevron" />
+        </div>
+      </section>
+    </SkeletonRegion>
   {:else if error && !summary}
     <section class="panel notice">
       <p class="alert error" role="alert">{error}</p>

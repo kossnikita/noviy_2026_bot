@@ -7,6 +7,7 @@
     type TrackSettingsPatch,
   } from '#lib/api/index.ts';
   import TrackSettingsPanel from '#lib/components/TrackSettings.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
 
@@ -57,7 +58,11 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Настройки приёма</h1>
-      {#if settings}
+      {#if loading && !settings}
+        <p class="subtitle">
+          <Skeleton width="196px" height={11} />
+        </p>
+      {:else if settings}
         <p class="subtitle">Часовой пояс события: {settings.event_timezone}</p>
       {/if}
     </div>

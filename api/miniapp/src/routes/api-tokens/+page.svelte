@@ -7,6 +7,9 @@
     type ApiTokenItem,
   } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import SkeletonList from '#lib/components/SkeletonList.svelte';
+  import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { formatDateTime, pluralize } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
@@ -75,7 +78,11 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">API токены</h1>
-      {#if !loading || items.length > 0}
+      {#if loading && items.length === 0}
+        <p class="subtitle">
+          <Skeleton width="168px" height={11} />
+        </p>
+      {:else}
         <p class="subtitle">
           {total}
           {pluralize(total, ['токен', 'токена', 'токенов'])} · доступ к
@@ -95,12 +102,11 @@
     <p class="alert error" role="alert">{actionError}</p>
   {/if}
 
-  <section class="panel">
+  <section class="panel" aria-busy={loading && items.length > 0}>
     {#if loading && items.length === 0}
-      <div class="panel-padded">
-        <div class="loading-line" aria-hidden="true"></div>
-        <p class="subtitle">Загрузка токенов…</p>
-      </div>
+      <SkeletonRegion label="Загрузка токенов…" class="">
+        <SkeletonList rows={4} trailing="action" />
+      </SkeletonRegion>
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>
