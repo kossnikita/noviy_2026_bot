@@ -12,7 +12,8 @@ logs
 tests
 scripts
 api/overlay/node_modules
-api/overlay/dist
+api/overlay/.svelte-kit
+api/overlay/build
 api/miniapp/node_modules
 api/miniapp/.svelte-kit
 api/miniapp/build

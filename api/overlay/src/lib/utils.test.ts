@@ -1,3 +1,4 @@
+import { describe, expect, test } from 'vitest';
 import {
   clampNum,
   cleanBaseUrl,
@@ -6,7 +7,7 @@ import {
   pickTrackId,
   resolveUrl,
   wsFromHttp,
-} from '../src/utils';
+} from './utils';
 
 describe('overlay utils', () => {
   test('cleanBaseUrl trims and removes trailing slash', () => {

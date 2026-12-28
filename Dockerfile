@@ -11,8 +11,8 @@ COPY api/overlay/ /overlay/
 
 RUN npm run build
 
-# Smoke-check: ensure overlay artifact exists and is non-empty
-RUN test -s /overlay/dist/overlay.html
+# Smoke-check: ensure overlay fallback page exists and is non-empty
+RUN test -s /overlay/build/index.html
 
 
 FROM node:26-alpine AS miniapp_builder
@@ -73,8 +73,8 @@ RUN curl -fsSL --retry 3 "$GUEST_PAYMENTS_NAMES_URL" -o /app/core/services/guest
     && chown appuser:appuser /app/core/services/guest_payments/names.csv
 COPY --chown=appuser:appuser docker-entrypoint.sh /app/docker-entrypoint.sh
 
-# OBS overlay (single-file HTML built by overlay_builder)
-COPY --chown=appuser:appuser --from=overlay_builder /overlay/dist/overlay.html /app/overlay/index.html
+# OBS overlay (SvelteKit SPA static build)
+COPY --chown=appuser:appuser --from=overlay_builder /overlay/build /app/overlay
 
 # Admin Mini App (SvelteKit SPA static build)
 COPY --chown=appuser:appuser --from=miniapp_builder /miniapp/build /app/miniapp

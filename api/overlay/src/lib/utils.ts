@@ -1,7 +1,3 @@
-export function nowMs() {
-  return Date.now();
-}
-
 export function clampNum(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }

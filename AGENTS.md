@@ -12,7 +12,7 @@ Party contests Telegram bot with a FastAPI backend. A single Python process (`co
 - Bot: aiogram v3, requests, qrcode.
 - API: FastAPI, SQLAlchemy 2.x, Alembic, psycopg (PostgreSQL) / SQLite, httpx, uvicorn.
 - Tests: pytest, pytest-asyncio.
-- Overlay (`api/overlay/`): TypeScript, esbuild, plain CSS, Vitest, jsdom, managed with npm.
+- Overlay (`api/overlay/`): SvelteKit 3 SPA (`ssr = false`, `@sveltejs/adapter-static`, `paths.base = '/overlay'`), Svelte 5, TypeScript, plain CSS, Vitest, jsdom, managed with npm; static output in `build/` (served by nginx at `/overlay/`), runtime config at `/app/overlay/config.js`; Node only at build time.
 - Admin Mini App (`api/miniapp/`): SvelteKit 3 SPA (`ssr = false`, `@sveltejs/adapter-static`), Svelte 5, TypeScript, Vitest, managed with npm; static output in `build/`, Node only at build time.
 
 ## Repository Layout
@@ -26,7 +26,7 @@ Party contests Telegram bot with a FastAPI backend. A single Python process (`co
   - `core/bootstrap.py`, `core/startup.py`, `core/migrations.py`, `core/context.py` (`Services` container + wiring), `core/spotify_store.py`, `core/spotify_playlist.py`, and the composition root `core/runtime.py`.
 - `api/` – FastAPI application. Entrypoint: `api/main.py` (API-only standalone); `create_app()` in `api/app.py` (accepts ready `db`, `services`, `player` or creates defaults). Cross-cutting layers: `api/deps.py` (FastAPI dependencies), `api/auth.py` (API token + Telegram initData for `/miniapp`), `api/miniapp_auth.py`, `api/miniapp_api.py`, `api/errors.py`, `api/lifespan.py`, `api/schemas.py`. Route modules: `api/users.py`, `api/chats.py`, `api/blacklist.py`, `api/settings.py`, `api/tracks.py`, `api/player.py`, `api/ws_player.py`, `api/health.py`, `api/photos.py`, `api/slot.py`, `api/vouchers.py`, `api/voucher_messages.py`, `api/spotify_oauth.py`. Database engine/helpers live in `core/db.py`, models in `core/models.py`.
 - `api/alembic/` – Alembic migrations; startup runs `upgrade head` with a migration lock (Postgres advisory lock / SQLite file lock) and bootstrap once.
-- `api/overlay/` – OBS overlay sources, build tooling and Vitest tests. Build output is `dist/overlay.html`.
+- `api/overlay/` – OBS overlay sources (SvelteKit SPA). Build output is `build/` (served by nginx at `/overlay/`); runtime configuration is generated at `/app/overlay/config.js`; tests live in `src/lib/**/*.test.ts`.
 - `api/miniapp/` – admin Mini App sources (SvelteKit SPA). Build output is `build/` (served by nginx at `/miniapp/`); API routes are under `/api/miniapp/` and require Telegram WebApp `initData` (`X-Telegram-Init-Data`), admin check via `users.is_admin`.
 - `api/pads/index.html` – DJ controller page served by nginx at `/pads/`: Web MIDI to `/api/ws/pads`; on a local page (`file://`/`localhost`) it also holds a direct `ws://` channel to a TD Web Server DAT, preferring it for sends and keeping `/api/ws/pads` as hot standby (see `td-ws-contract.md` section 7). Plain HTML, no build step.
 - `bot/` – aiogram bot. Entrypoint: `bot/main.py` (standalone bot) / `bot/app.py` factories; `bot/commands.py`, `bot/tasks.py`, `bot/config.py`, `bot/state_timeouts.py`. `bot/context.py` holds `BotContext` with core services. Routers, middlewares, schedulers, integrations and `bot/utils/` live in subpackages.
@@ -61,6 +61,7 @@ uv run python -m bot.main       # bot only
 cd api/overlay
 npm ci
 npm test
+npm run check
 npm run build
 
 # Admin Mini App
@@ -127,4 +128,4 @@ API auth middleware protects endpoints except documented public routes (for exam
 - Run `uv run pytest -q` before finishing changes.
 - `tests/api/test_openapi_sync.py` compares a canonical fingerprint of `openapi.json` with `create_app().openapi()`; regenerate the file if it fails after intentional API changes.
 - Tests use injected in-memory SQLite fixtures and fakes; avoid requiring real Telegram, Spotify or network access. Concurrency tests use temporary file-backed SQLite databases.
-- Run `uv run ruff check .` and `uv run ty check` along with the test suite. For overlay changes, run `npm test` and `npm run build` in `api/overlay/`; for Mini App changes, run `npm test`, `npm run check` and `npm run build` in `api/miniapp/`.
+- Run `uv run ruff check .` and `uv run ty check` along with the test suite. For overlay changes, run `npm test`, `npm run check` and `npm run build` in `api/overlay/`; for Mini App changes, run `npm test`, `npm run check` and `npm run build` in `api/miniapp/`.
