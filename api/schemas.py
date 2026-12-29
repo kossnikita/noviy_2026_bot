@@ -322,30 +322,104 @@ class MiniAppUsersSummaryOut(BaseModel):
     banned: int
 
 
-class MiniAppFinanceSettingsOut(BaseModel):
+class MiniAppCollectionOut(BaseModel):
+    id: int
+    title: str
+    fee_amount_minor: int
     fee_amount: str
-    tolerance_percent: str
     currency: str
-    available: bool
+    tolerance_percent: str
+    reminders_enabled: bool
+    created_by: Optional[int] = None
+    created_at: datetime
+    updated_at: datetime
+    participants_count: int = 0
+    paid_count: int = 0
+    unpaid_count: int = 0
+    total_minor: int = 0
+    payments_count: int = 0
 
 
-class MiniAppFinanceSettingsPatch(BaseModel):
+class MiniAppCollectionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    title: str = Field(min_length=1, max_length=128)
     fee_amount: str = Field(min_length=1, max_length=32)
+    currency: str = Field(
+        min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$"
+    )
     tolerance_percent: str = Field(min_length=1, max_length=16)
+    reminders_enabled: bool = False
 
 
-class MiniAppFinanceSummaryOut(BaseModel):
+class MiniAppCollectionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, max_length=128)
+    fee_amount: Optional[str] = Field(default=None, max_length=32)
+    tolerance_percent: Optional[str] = Field(default=None, max_length=16)
+    reminders_enabled: Optional[bool] = None
+
+
+class MiniAppCollectionSummaryOut(BaseModel):
+    id: int
+    title: str
+    fee_amount_minor: int
+    fee_amount: str
+    currency: str
+    tolerance_percent: str
+    reminders_enabled: bool
+    unique_payers: int
+    payments_count: int
+    anonymous_halves: int
+    total_minor: int
+    unpaid_count: int
+    participants_count: int
+    paid_count: int
+
+
+class MiniAppFinanceOverviewOut(BaseModel):
     available: bool
-    fee_amount_minor: Optional[int] = None
-    currency: Optional[str] = None
-    tolerance_percent: Optional[str] = None
-    unique_payers: int = 0
-    payments_count: int = 0
-    anonymous_halves: int = 0
+    collections_count: int
+    unpaid_count: int
+    payments_count: int
     totals_minor: dict[str, int] = Field(default_factory=dict)
-    unpaid_count: int = 0
+
+
+class MiniAppCollectionParticipantOut(UserOut):
+    paid: bool
+
+
+class MiniAppCollectionParticipantPage(BaseModel):
+    items: list[MiniAppCollectionParticipantOut]
+    total: int
+
+
+class MiniAppCollectionParticipantCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int = Field(gt=0, le=9223372036854775807)
+
+
+class MiniAppCollectionCopyOut(BaseModel):
+    added: int
+
+
+class MiniAppUserCollectionOut(BaseModel):
+    id: int
+    title: str
+    fee_amount_minor: int
+    fee_amount: str
+    currency: str
+    tolerance_percent: str
+    reminders_enabled: bool
+    participates: bool
+
+
+class MiniAppUserCollectionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    participates: bool
 
 
 class MiniAppTracksSummaryOut(BaseModel):
@@ -362,7 +436,7 @@ class MiniAppOverviewOut(BaseModel):
     access: MiniAppAccessOut
     users: MiniAppUsersSummaryOut
     tracks: MiniAppTracksSummaryOut
-    finance: MiniAppFinanceSummaryOut
+    finance: MiniAppFinanceOverviewOut
 
 
 class MiniAppTrackPage(BaseModel):
@@ -399,10 +473,12 @@ class MiniAppCandidateOut(BaseModel):
 class MiniAppCandidateLookupOut(BaseModel):
     status: str
     candidate: Optional[MiniAppCandidateOut] = None
+    reason: Optional[str] = None
 
 
 class MiniAppPaymentOut(BaseModel):
     id: int
+    collection_id: int
     user_id: int
     second_user_id: Optional[int] = None
     first_user: Optional[UserOut] = None

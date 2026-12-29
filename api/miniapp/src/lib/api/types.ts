@@ -50,23 +50,82 @@ export interface UsersSummary {
   banned: number;
 }
 
-export interface FinanceSettings {
+export interface Collection {
+  id: number;
+  title: string;
+  fee_amount_minor: number;
   fee_amount: string;
-  tolerance_percent: string;
   currency: string;
-  available: boolean;
+  tolerance_percent: string;
+  reminders_enabled: boolean;
+  created_by?: number | null;
+  created_at: string;
+  updated_at: string;
+  participants_count: number;
+  paid_count: number;
+  unpaid_count: number;
+  total_minor: number;
+  payments_count: number;
 }
 
-export interface FinanceSummary {
-  available: boolean;
-  fee_amount_minor?: number | null;
-  currency?: string | null;
-  tolerance_percent?: string | null;
+export interface CollectionCreateInput {
+  title: string;
+  fee_amount: string;
+  currency: string;
+  tolerance_percent: string;
+  reminders_enabled?: boolean;
+}
+
+export interface CollectionPatch {
+  title?: string;
+  fee_amount?: string;
+  tolerance_percent?: string;
+  reminders_enabled?: boolean;
+}
+
+export interface CollectionSummary {
+  id: number;
+  title: string;
+  fee_amount_minor: number;
+  fee_amount: string;
+  currency: string;
+  tolerance_percent: string;
+  reminders_enabled: boolean;
   unique_payers: number;
   payments_count: number;
   anonymous_halves: number;
-  totals_minor: Record<string, number>;
+  total_minor: number;
   unpaid_count: number;
+  participants_count: number;
+  paid_count: number;
+}
+
+export interface FinanceOverview {
+  available: boolean;
+  collections_count: number;
+  unpaid_count: number;
+  payments_count: number;
+  totals_minor: Record<string, number>;
+}
+
+export interface CollectionParticipant extends UserRecord {
+  paid: boolean;
+}
+
+export interface CollectionParticipantPage {
+  items: CollectionParticipant[];
+  total: number;
+}
+
+export interface UserCollection {
+  id: number;
+  title: string;
+  fee_amount_minor: number;
+  fee_amount: string;
+  currency: string;
+  tolerance_percent: string;
+  reminders_enabled: boolean;
+  participates: boolean;
 }
 
 export interface TracksSummary {
@@ -83,7 +142,7 @@ export interface Overview {
   access: AccessState;
   users: UsersSummary;
   tracks: TracksSummary;
-  finance: FinanceSummary;
+  finance: FinanceOverview;
 }
 
 export interface TrackItem {
@@ -132,10 +191,12 @@ export interface Candidate {
 export interface CandidateLookup {
   status: string;
   candidate?: Candidate | null;
+  reason?: string | null;
 }
 
 export interface Payment {
   id: number;
+  collection_id: number;
   user_id: number;
   second_user_id?: number | null;
   first_user?: UserRecord | null;

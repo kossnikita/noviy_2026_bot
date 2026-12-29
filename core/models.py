@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
@@ -12,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -335,6 +337,65 @@ class DeliveryJob(Base):
     )
 
 
+class PaymentCollection(Base):
+    """Named fee collection with fixed per-person fee parameters."""
+
+    __tablename__ = "payment_collections"
+    __table_args__ = (
+        CheckConstraint(
+            "fee_amount_minor > 0",
+            name="ck_payment_collections_fee_positive",
+        ),
+        CheckConstraint(
+            "tolerance_percent >= 0 AND tolerance_percent < 50",
+            name="ck_payment_collections_tolerance_range",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    fee_amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    tolerance_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False
+    )
+    reminders_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
+    created_by: Mapped[Optional[int]] = mapped_column(
+        BigInteger, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+
+class CollectionParticipant(Base):
+    """Membership of a user in a payment collection."""
+
+    __tablename__ = "collection_participants"
+    __table_args__ = (
+        Index("ix_collection_participants_user_id", "user_id"),
+    )
+
+    collection_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("payment_collections.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.current_timestamp()
+    )
+
+
 class GuestPayment(Base):
     """Confirmed guest payment for one or two party guests."""
 
@@ -355,8 +416,10 @@ class GuestPayment(Base):
         ),
         Index("ix_guest_payments_user_id", "user_id"),
         Index("ix_guest_payments_second_user_id", "second_user_id"),
+        Index("ix_guest_payments_collection_id", "collection_id"),
         Index(
             "uq_guest_payments_active_user",
+            "collection_id",
             "user_id",
             unique=True,
             sqlite_where=text("cancelled_at IS NULL"),
@@ -364,14 +427,24 @@ class GuestPayment(Base):
         ),
         Index(
             "uq_guest_payments_active_second_user",
+            "collection_id",
             "second_user_id",
             unique=True,
-            sqlite_where=text("cancelled_at IS NULL"),
-            postgresql_where=text("cancelled_at IS NULL"),
+            sqlite_where=text(
+                "cancelled_at IS NULL AND second_user_id IS NOT NULL"
+            ),
+            postgresql_where=text(
+                "cancelled_at IS NULL AND second_user_id IS NOT NULL"
+            ),
         ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    collection_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("payment_collections.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     second_user_id: Mapped[Optional[int]] = mapped_column(
         BigInteger, nullable=True

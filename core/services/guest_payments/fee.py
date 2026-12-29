@@ -98,6 +98,35 @@ class FeeConfig:
     tolerance_percent: Decimal
     amount_minor: int
 
+    @classmethod
+    def from_minor(
+        cls,
+        amount_minor: int,
+        currency_code: str,
+        tolerance_percent: Decimal | str,
+    ) -> "FeeConfig":
+        minor = int(amount_minor)
+        if minor <= 0:
+            raise FeeConfigError("Amount must be positive")
+        currency = resolve_currency(currency_code)
+        tolerance = _parse_decimal_strict(
+            format(tolerance_percent, "f")
+            if isinstance(tolerance_percent, Decimal)
+            else str(tolerance_percent),
+            allow_percent=False,
+        )
+        if tolerance < 0 or tolerance >= Decimal(50):
+            raise FeeConfigError(
+                "GUEST_FEE_TOLERANCE_PERCENT must be in [0, 50)"
+            )
+        amount = Decimal(minor) / (Decimal(10) ** currency_exponent(currency))
+        return cls(
+            amount=amount,
+            currency=currency,
+            tolerance_percent=tolerance,
+            amount_minor=minor,
+        )
+
     @property
     def currency_code(self) -> str:
         return self.currency.code
@@ -159,6 +188,17 @@ def parse_fee_config(
         tolerance_percent=tolerance,
         amount_minor=amount_minor,
     )
+
+
+def fee_error_detail(exc: FeeConfigError) -> str:
+    text = str(exc)
+    if "TOLERANCE" in text:
+        return "Допустимое отклонение должно быть числом от 0 до 49,99%."
+    if "CURRENCY" in text or "currency" in text.lower():
+        return "Укажите корректный трёхбуквенный код валюты."
+    if "AMOUNT" in text or "amount" in text.lower() or "decimal" in text.lower():
+        return "Сумма взноса должна быть положительным числом."
+    return "Проверьте параметры взноса."
 
 
 def format_decimal_plain(value: Decimal) -> str:

@@ -172,19 +172,21 @@ def test_postanovka_irina_short_forms_ambiguous_deterministic():
     assert picked.id == 20
 
 
-def test_excludes_admins_includes_blacklisted_and_tie_break():
+def test_includes_admins_and_blacklisted_with_tie_break():
     users = [
         UserStub(1, first_name="Амир", is_admin=True),
         UserStub(2, first_name="Амир", is_blacklisted=True),
         UserStub(3, first_name="Амир", is_blacklisted=False),
     ]
     only_admin = [UserStub(4, first_name="Амир", is_admin=True)]
-    assert match_candidate("Амир", only_admin) is None
-    # is_admin users excluded, tie-break by lowest id among allowed users
-    assert _id(match_candidate("Амир", users)) == 2
-    # Users without is_admin are eligible regardless of id
+    assert _id(match_candidate("Амир", only_admin)) == 4
+    # Admins are not excluded; tie-break by lowest id among all eligible users
+    assert _id(match_candidate("Амир", users)) == 1
     assert _id(match_candidate("Амир", [UserStub(5, first_name="Амир")])) == 5
     # exclude_ids honoured
     assert _id(
-        match_candidate("Амир", users, exclude_ids=[2])
+        match_candidate("Амир", users, exclude_ids=[1])
+    ) == 2
+    assert _id(
+        match_candidate("Амир", users, exclude_ids=[1, 2])
     ) == 3

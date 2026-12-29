@@ -26,6 +26,7 @@ from bot.middlewares.guest_payments_commands import (
 from bot.plugins.system.guest_payments import ui
 from bot.plugins.system.guest_payments.plugin import Plugin
 from bot.plugins.system.guest_payments.states import GuestPaymentsStates
+from core.models import PaymentCollection
 from core.services.guest_payments import (
     MAX_PDF_BYTES,
     parse_statement_text,
@@ -100,6 +101,9 @@ def _make_ctx(
     amount: str = "5000",
     currency: str = "KZT",
     tolerance: str = "10",
+    title: str = "Дом",
+    reminders_enabled: bool = False,
+    create_collection: bool = True,
 ) -> BotContext:
     services = build_services(db)
     if not services.users.exists(admin_id):
@@ -114,12 +118,48 @@ def _make_ctx(
     cfg = Config(
         bot_token="42:TEST",
         admin_id=admin_id,
-        guest_fee_amount=amount,
-        guest_fee_currency=currency,
-        guest_fee_tolerance_percent=tolerance,
         event_timezone="Europe/Moscow",
     )
+    if create_collection:
+        collection = services.collections.create_collection(
+            title=title,
+            fee_amount=amount,
+            currency=currency,
+            tolerance_percent=tolerance,
+            reminders_enabled=reminders_enabled,
+        )
+        services.collections.add_participant(
+            int(collection.id), admin_id
+        )
     return BotContext(services=services, config=cfg)
+
+
+def _default_collection(ctx: BotContext):
+    stats = ctx.services.collections.list_collections()
+    assert stats, "no collection configured"
+    return stats[0].collection
+
+
+def _default_collection_id(ctx: BotContext) -> int:
+    return int(_default_collection(ctx).id)
+
+
+def _create_collection(
+    ctx: BotContext,
+    *,
+    title: str,
+    amount: str = "5000",
+    currency: str = "KZT",
+    tolerance: str = "10",
+    reminders_enabled: bool = False,
+):
+    return ctx.services.collections.create_collection(
+        title=title,
+        fee_amount=amount,
+        currency=currency,
+        tolerance_percent=tolerance,
+        reminders_enabled=reminders_enabled,
+    )
 
 
 def _make_plugin_stack(
@@ -209,8 +249,10 @@ def _add_user(
     last_name: Optional[str] = None,
     is_admin: bool = False,
     is_blacklisted: bool = False,
+    participant: bool = True,
+    collection_id: Optional[int] = None,
 ):
-    return ctx.services.users.create_user(
+    user = ctx.services.users.create_user(
         user_id=user_id,
         username=username,
         first_name=first_name,
@@ -218,16 +260,24 @@ def _add_user(
         is_admin=is_admin,
         is_blacklisted=is_blacklisted,
     )
+    if participant:
+        stats = ctx.services.collections.list_collections()
+        if stats:
+            cid = (
+                collection_id
+                if collection_id is not None
+                else int(stats[0].collection.id)
+            )
+            ctx.services.collections.add_participant(cid, user_id)
+    return user
 
 
 def _tracked(ctx: BotContext, admin_id: int):
     return ctx.services.guest_payments.list_ui_messages(admin_id)
 
 
-async def _open_menu(dp: Bot, bot, session, ctx, admin_id=999, chat_id=None, update_id=1):
+async def _open_collections(dp: Bot, bot, session, ctx, admin_id=999, chat_id=None, update_id=1):
     chat_id = chat_id or admin_id
-    # First open via dashboard-like callback is simpler for menu card id:
-    # emulate /payments command so the input message is tracked and removed.
     await dp.feed_update(
         bot,
         _message_update(
@@ -240,24 +290,60 @@ async def _open_menu(dp: Bot, bot, session, ctx, admin_id=999, chat_id=None, upd
     return _last_sent(session, chat_id)
 
 
+async def _open_menu(
+    dp: Bot,
+    bot,
+    session,
+    ctx,
+    admin_id=999,
+    chat_id=None,
+    update_id=1,
+    collection_id: Optional[int] = None,
+):
+    chat_id = chat_id or admin_id
+    cid = (
+        int(collection_id)
+        if collection_id is not None
+        else _default_collection_id(ctx)
+    )
+    msg_id, _list_message = await _open_collections(
+        dp, bot, session, ctx, admin_id=admin_id, chat_id=chat_id, update_id=update_id
+    )
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            900000 + update_id,
+            chat_id=chat_id,
+            message_id=msg_id,
+            user_id=admin_id,
+            data=f"{ui.COLLECTION_PREFIX}{cid}",
+        ),
+    )
+    edits = _edited(session, msg_id)
+    assert edits, "collection menu was not rendered"
+    return msg_id, edits[-1]
+
+
 @pytest.mark.asyncio
-async def test_menu_button_and_invalid_config(
+async def test_menu_button_and_empty_collections(
     db, bot_and_session, admin_id, caplog
 ):
     bot, session = bot_and_session
-    ctx_bad = _make_ctx(
-        db, admin_id=admin_id, amount="", currency="KZT", tolerance="10"
+    ctx_empty = _make_ctx(
+        db, admin_id=admin_id, create_collection=False
     )
     with caplog.at_level("WARNING"):
-        bad_plugin = Plugin(ctx_bad)
-    assert bad_plugin.admin_menu_button() is None
-    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
+        empty_plugin = Plugin(ctx_empty)
+    assert empty_plugin.admin_menu_button() == (
+        "💰 Сборы",
+        "guest_payments:menu",
+    )
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
 
     caplog.clear()
     with caplog.at_level("WARNING"):
-        bad_plugin, dp = _make_plugin_stack(ctx_bad)
-        assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
-        caplog.clear()
+        empty_plugin, dp = _make_plugin_stack(ctx_empty)
+        assert [r for r in caplog.records if r.levelname == "WARNING"] == []
         await dp.feed_update(
             bot,
             _message_update(
@@ -265,11 +351,17 @@ async def test_menu_button_and_invalid_config(
             ),
         )
         msg_id, notice = _last_sent(session, admin_id)
-        assert "недоступен" in notice.text
+        assert ui.NO_COLLECTIONS_TEXT in notice.text
         assert 1 in _deleted_ids(session)
-        tracked = _tracked(ctx_bad, admin_id)
-        assert any(row.kind == "notice" for row in tracked)
-        # old callback answers unavailable alert and deletes its card
+        tracked = _tracked(ctx_empty, admin_id)
+        assert any(
+            row.kind == "menu" and row.message_id == msg_id
+            for row in tracked
+        )
+        labels = [b.text for b in _buttons(notice.reply_markup)]
+        assert "⬅️ В админ-панель" in labels
+        assert "✖️ Закрыть" in labels
+        # Menu callback re-renders the collections list card.
         await dp.feed_update(
             bot,
             _callback_update(
@@ -277,21 +369,18 @@ async def test_menu_button_and_invalid_config(
                 chat_id=admin_id,
                 message_id=msg_id,
                 user_id=admin_id,
-                data="guest_payments:menu",
+                data=ui.MENU_CB,
             ),
         )
-        answers = _answers(session)
-        assert any(
-            "недоступен" in (getattr(a, "text", "") or "")
-            for a in answers
-        )
-        assert msg_id in _deleted_ids(session)
+        edits = _edited(session, msg_id)
+        assert edits
+        assert ui.NO_COLLECTIONS_TEXT in edits[-1].text
     assert [r for r in caplog.records if r.levelname == "WARNING"] == []
 
     ctx_good = _make_ctx(db, admin_id=admin_id)
     good_plugin = Plugin(ctx_good)
     assert good_plugin.admin_menu_button() == (
-        "💰 Оплаты",
+        "💰 Сборы",
         "guest_payments:menu",
     )
 
@@ -382,7 +471,9 @@ async def test_manual_flow_records_payment_and_cleans_chat(
     )
     assert confirm_id in _deleted_ids(session)
     assert await state.get_state() is None
-    payment = ctx.services.guest_payments.get_active_for_user(10)
+    payment = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 10
+    )
     assert payment is not None
     assert payment.source == "manual"
     assert payment.amount_minor == 500000
@@ -412,7 +503,11 @@ async def test_manual_not_found_reuses_prompt_and_already_paid(
     _add_user(ctx, 10, username="amir", first_name="Амир", last_name="Анасян")
     _add_user(ctx, 11, username="anna", first_name="Анна", last_name="Смирнова")
     ctx.services.guest_payments.record_payment(
-        user_id=11, amount_minor=500000, currency="KZT", source="manual"
+        _default_collection_id(ctx),
+        user_id=11,
+        amount_minor=500000,
+        currency="KZT",
+        source="manual",
     )
     plugin, dp = _make_plugin_stack(ctx)
     menu_id, menu = await _open_menu(dp, bot, session, ctx)
@@ -542,7 +637,9 @@ async def test_pdf_flow_sequential_confirmations_second_user_and_report(
         ),
     )
     assert confirm1_id in _deleted_ids(session)
-    p1 = ctx.services.guest_payments.get_active_for_user(20)
+    p1 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 20
+    )
     assert p1 is not None
     assert p1.guests_covered == 1
     assert p1.source == "pdf"
@@ -564,7 +661,9 @@ async def test_pdf_flow_sequential_confirmations_second_user_and_report(
         ),
     )
     assert confirm2_id in _deleted_ids(session)
-    p2 = ctx.services.guest_payments.get_active_for_user(21)
+    p2 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 21
+    )
     assert p2 is not None
     assert p2.guests_covered == 2
     assert p2.second_user_id is None
@@ -648,6 +747,7 @@ async def test_lists_and_cancel_payment_with_confirmation(
     ctx = _make_ctx(db, admin_id=admin_id)
     _add_user(ctx, 30, username="amir", first_name="Амир", last_name="Анасян")
     ctx.services.guest_payments.record_payment(
+        _default_collection_id(ctx),
         user_id=30,
         amount_minor=500000,
         currency="KZT",
@@ -712,7 +812,12 @@ async def test_lists_and_cancel_payment_with_confirmation(
         ),
     )
     assert confirm_id in _deleted_ids(session)
-    assert ctx.services.guest_payments.has_paid(30) is True
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 30
+        )
+        is True
+    )
     assert await state.get_state() is None
     assert "Амир Анасян" in _edited(session, menu_id)[-1].text
 
@@ -743,8 +848,15 @@ async def test_lists_and_cancel_payment_with_confirmation(
         ),
     )
     assert confirm_id2 in _deleted_ids(session)
-    assert ctx.services.guest_payments.has_paid(30) is False
-    payment = ctx.services.guest_payments.list_active_payments()
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 30
+        )
+        is False
+    )
+    payment = ctx.services.guest_payments.list_active_payments(
+        _default_collection_id(ctx)
+    )
     assert payment == []
     assert "Оплат пока нет" in _edited(session, menu_id)[-1].text
     assert any(
@@ -779,7 +891,11 @@ async def test_unpaid_list_and_admin_filtering(db, bot_and_session, admin_id):
     _add_user(ctx, 41, username="u41", first_name="Петр", is_blacklisted=True)
     _add_user(ctx, 42, username="u42", first_name="Ольга")
     ctx.services.guest_payments.record_payment(
-        user_id=42, amount_minor=500000, currency="KZT", source="manual"
+        _default_collection_id(ctx),
+        user_id=42,
+        amount_minor=500000,
+        currency="KZT",
+        source="manual",
     )
     plugin, dp = _make_plugin_stack(ctx)
     menu_id, menu = await _open_menu(dp, bot, session, ctx)
@@ -799,7 +915,8 @@ async def test_unpaid_list_and_admin_filtering(db, bot_and_session, admin_id):
     assert "Петр" in page.text
     assert "ЧС" in page.text
     assert "Ольга" not in page.text
-    assert "Админ" not in page.text
+    # Admin is a participant now and therefore appears among unpaid.
+    assert "Админ" in page.text
 
 
 @pytest.mark.asyncio
@@ -838,7 +955,12 @@ async def test_stale_callback_does_not_write_and_deletes_card(
             data=yes_data,
         ),
     )
-    assert ctx.services.guest_payments.count_active_payments() == 1
+    assert (
+        ctx.services.guest_payments.count_active_payments(
+            _default_collection_id(ctx)
+        )
+        == 1
+    )
     # Duplicate/late callback does not create a second payment.
     answers_before = len(_answers(session))
     deleted_before = len(_deleted_ids(session))
@@ -852,7 +974,12 @@ async def test_stale_callback_does_not_write_and_deletes_card(
             data=yes_data,
         ),
     )
-    assert ctx.services.guest_payments.count_active_payments() == 1
+    assert (
+        ctx.services.guest_payments.count_active_payments(
+            _default_collection_id(ctx)
+        )
+        == 1
+    )
     assert len(_answers(session)) == answers_before + 1
     assert any(
         "устарела" in (getattr(a, "text", "") or "")
@@ -863,7 +990,9 @@ async def test_stale_callback_does_not_write_and_deletes_card(
     # Old token after reopening session is stale and does not mutate DB.
     menu2_id, menu2 = _last_sent(session, admin_id)
     # Discard any prior active payment so the user can be recorded again.
-    active = ctx.services.guest_payments.get_active_for_user(10)
+    active = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 10
+    )
     ctx.services.guest_payments.cancel_payment(active.id, admin_id)
     await dp.feed_update(
         bot,
@@ -898,7 +1027,12 @@ async def test_stale_callback_does_not_write_and_deletes_card(
             data=old_cb,
         ),
     )
-    assert ctx.services.guest_payments.count_active_payments() == 0
+    assert (
+        ctx.services.guest_payments.count_active_payments(
+            _default_collection_id(ctx)
+        )
+        == 0
+    )
     assert any(
         "устарела" in (getattr(a, "text", "") or "")
         for a in _answers(session)[answers_before:]
@@ -1280,7 +1414,12 @@ async def test_timers_ttl_input_and_confirm_independent(
     await asyncio.sleep(0.09)
     assert confirm_id in _deleted_ids(session)
     assert await state.get_state() is None
-    assert ctx.services.guest_payments.count_active_payments() == 0
+    assert (
+        ctx.services.guest_payments.count_active_payments(
+            _default_collection_id(ctx)
+        )
+        == 0
+    )
     assert len(_sent(session, admin_id)) == sends_before_timeout
     assert _tracked(ctx, admin_id) == []
 
@@ -1369,9 +1508,13 @@ async def test_pdf_timeouts_partial_report_and_second_step_skip(
     await asyncio.sleep(0.09)
     assert prompt_id in _deleted_ids(session)
     # First payment remains anonymous half, next row confirmation appears.
-    p1 = ctx.services.guest_payments.get_active_for_user(20)
+    p1 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 20
+    )
     assert p1 is not None
-    p2 = ctx.services.guest_payments.get_active_for_user(21)
+    p2 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 21
+    )
     assert p2 is not None and p2.guests_covered == 2
     assert p2.second_user_id is None
     assert await state.get_state() == GuestPaymentsStates.waiting_confirm.state
@@ -1394,7 +1537,12 @@ async def test_pdf_timeouts_partial_report_and_second_step_skip(
     report_id, report = _last_sent(session, admin_id)
     assert "Отчёт по оплатам" in report.text
     assert "вторая половина анонимная" in report.text
-    assert ctx.services.guest_payments.get_active_for_user(22) is not None
+    assert (
+        ctx.services.guest_payments.get_active_for_user(
+            _default_collection_id(ctx), 22
+        )
+        is not None
+    )
 
 
 @pytest.mark.asyncio
@@ -1458,12 +1606,22 @@ async def test_pdf_confirm_timeout_sends_partial_report(
             ).callback_data,
         ),
     )
-    assert ctx.services.guest_payments.has_paid(20) is True
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 20
+        )
+        is True
+    )
     confirm2_id, confirm2 = _last_sent(session, admin_id)
     await asyncio.sleep(0.45)
     assert confirm2_id in _deleted_ids(session)
     assert await state.get_state() is None
-    assert ctx.services.guest_payments.has_paid(21) is False
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 21
+        )
+        is False
+    )
     report_id, report = _last_sent(session, admin_id)
     assert "Частичный отчёт" in report.text
     assert "Амир Анасян" in report.text
@@ -1505,9 +1663,9 @@ async def test_repeated_payments_command_interrupts_and_no_duplicate_menu(
     new_menus = [
         mid
         for mid, method in _sent(session, admin_id)
-        if "Оплаты гостей" in (method.text or "")
+        if "Выберите сбор." in (method.text or "")
     ]
-    assert len(new_menus) == 2  # initial menu + fresh menu only
+    assert len(new_menus) == 2  # initial collections list + fresh one only
     assert new_menus[-1] != menu1_id
     tracked = _tracked(ctx, admin_id)
     assert len(tracked) == 1
@@ -1530,12 +1688,22 @@ async def test_command_middleware_integration_with_real_routers(
         plugin = next(
             p for p in registry.system_plugins if p.name == "guest_payments"
         )
-        # Open /payments menu from command and enter manual waiting_manual.
+        # Open /payments collections list and select the collection.
         await dp.feed_update(
             bot,
             _message_update(1, chat_id=admin_id, user_id=admin_id, text="/payments"),
         )
         menu_id, menu = _last_sent(session, admin_id)
+        await dp.feed_update(
+            bot,
+            _callback_update(
+                100,
+                chat_id=admin_id,
+                message_id=menu_id,
+                user_id=admin_id,
+                data=f"{ui.COLLECTION_PREFIX}{_default_collection_id(ctx)}",
+            ),
+        )
         await dp.feed_update(
             bot,
             _callback_update(
@@ -1591,6 +1759,16 @@ async def test_command_middleware_preserves_confirmed_and_sends_partial_report(
     await dp.feed_update(
         bot,
         _callback_update(
+            100,
+            chat_id=admin_id,
+            message_id=menu_id,
+            user_id=admin_id,
+            data=f"{ui.COLLECTION_PREFIX}{_default_collection_id(ctx)}",
+        ),
+    )
+    await dp.feed_update(
+        bot,
+        _callback_update(
             2,
             chat_id=admin_id,
             message_id=menu_id,
@@ -1627,7 +1805,12 @@ async def test_command_middleware_preserves_confirmed_and_sends_partial_report(
         ),
     )
     confirm2_id, confirm2 = _last_sent(session, admin_id)
-    assert ctx.services.guest_payments.has_paid(20) is True
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 20
+        )
+        is True
+    )
     # /menu during waiting_confirm: partial report + command handler runs.
     await dp.feed_update(
         bot,
@@ -1636,8 +1819,18 @@ async def test_command_middleware_preserves_confirmed_and_sends_partial_report(
     state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
     assert await state.get_state() is None
     assert confirm2_id in _deleted_ids(session)
-    assert ctx.services.guest_payments.has_paid(20) is True
-    assert ctx.services.guest_payments.has_paid(21) is False
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 20
+        )
+        is True
+    )
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 21
+        )
+        is False
+    )
     sent_texts = [m.text or "" for _, m in _sent(session, admin_id)]
     assert any("Частичный отчёт" in t and "Амир Анасян" in t for t in sent_texts)
     # old callback after session abort is stale
@@ -1654,7 +1847,12 @@ async def test_command_middleware_preserves_confirmed_and_sends_partial_report(
             ).callback_data,
         ),
     )
-    assert ctx.services.guest_payments.has_paid(21) is False
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 21
+        )
+        is False
+    )
     assert any(
         "устарела" in (getattr(a, "text", "") or "")
         for a in _answers(session)[answers_before:]
@@ -1737,7 +1935,9 @@ async def test_pdf_second_step_skip_and_no_keep_first_anonymous(
         ),
     )
     assert prompt_id in _deleted_ids(session)
-    p1 = ctx.services.guest_payments.get_active_for_user(20)
+    p1 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 20
+    )
     assert p1 is not None and p1.second_user_id is None
     # Next row 2x confirm appears.
     confirm2_id, confirm2 = _last_sent(session, admin_id)
@@ -1754,7 +1954,9 @@ async def test_pdf_second_step_skip_and_no_keep_first_anonymous(
             ).callback_data,
         ),
     )
-    p2 = ctx.services.guest_payments.get_active_for_user(21)
+    p2 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 21
+    )
     assert p2 is not None and p2.guests_covered == 2
     # Confirm card for second participant -> answer No.
     assert await state.get_state() == GuestPaymentsStates.waiting_second_user.state
@@ -1858,7 +2060,9 @@ async def test_second_confirm_timeout_is_skip_and_continues(
     assert await state.get_state() == GuestPaymentsStates.waiting_confirm.state
     await asyncio.sleep(0.1)
     assert second_confirm_id in _deleted_ids(session)
-    p1 = ctx.services.guest_payments.get_active_for_user(20)
+    p1 = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), 20
+    )
     assert p1 is not None and p1.second_user_id is None
     assert await state.get_state() == GuestPaymentsStates.waiting_confirm.state
     next_id, next_confirm = _last_sent(session, admin_id)
@@ -1890,9 +2094,10 @@ async def test_menu_callback_from_dashboard_edits_message_and_cleans_tracked(
     # Old tracked message deleted; dashboard edited in place; no new menu sent.
     assert 77 in _deleted_ids(session)
     edits = _edited(session, dashboard_message_id)
-    assert edits and "Оплаты гостей" in edits[-1].text
+    assert edits and "Сборы" in edits[-1].text
+    assert "Дом" in edits[-1].text
     assert not any(
-        "Оплаты гостей" in (m.text or "")
+        "Выберите сбор." in (m.text or "")
         for _, m in _sent(session, admin_id)
     )
     tracked = _tracked(ctx, admin_id)
@@ -1922,7 +2127,11 @@ async def test_cancel_confirm_timeout_deletes_confirm_and_card_keeps_payment(
     ctx = _make_ctx(db, admin_id=admin_id)
     _add_user(ctx, 30, username="amir", first_name="Амир", last_name="Анасян")
     ctx.services.guest_payments.record_payment(
-        user_id=30, amount_minor=500000, currency="KZT", source="manual"
+        _default_collection_id(ctx),
+        user_id=30,
+        amount_minor=500000,
+        currency="KZT",
+        source="manual",
     )
     plugin, dp = _make_plugin_stack(ctx)
     state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
@@ -1956,7 +2165,12 @@ async def test_cancel_confirm_timeout_deletes_confirm_and_card_keeps_payment(
     assert confirm_id in _deleted_ids(session)
     assert menu_id in _deleted_ids(session)
     assert await state.get_state() is None
-    assert ctx.services.guest_payments.has_paid(30) is True
+    assert (
+        ctx.services.guest_payments.has_paid(
+            _default_collection_id(ctx), 30
+        )
+        is True
+    )
     assert _tracked(ctx, admin_id) == []
 
 
@@ -1967,12 +2181,17 @@ async def test_cancel_on_last_page_moves_to_previous_page(
     bot, session = bot_and_session
     ctx = _make_ctx(db, admin_id=admin_id)
     payments = ctx.services.guest_payments
+    cid = _default_collection_id(ctx)
     ids = []
     for i in range(11):
         user_id = 100 + i
         _add_user(ctx, user_id, username=f"u{user_id}", first_name=f"User{i}")
         row = payments.record_payment(
-            user_id=user_id, amount_minor=500000, currency="KZT", source="manual"
+            cid,
+            user_id=user_id,
+            amount_minor=500000,
+            currency="KZT",
+            source="manual",
         ).payment
         ids.append(row.id)
     plugin, dp = _make_plugin_stack(ctx)
@@ -2017,7 +2236,7 @@ async def test_cancel_on_last_page_moves_to_previous_page(
     page_after = _edited(session, menu_id)[-1]
     assert "Страница 1 из 1" in page_after.text
     assert "Всего записей: 10" in page_after.text
-    assert payments.count_active_payments() == 10
+    assert payments.count_active_payments(cid) == 10
 
 
 @pytest.mark.asyncio
@@ -2068,4 +2287,373 @@ async def test_pdf_parse_errors_and_no_rows_report(
     assert "Не удалось разобрать строку" in report.text
     assert "Входящих пополнений для обработки не найдено" in report.text
     assert await state.get_state() is None
-    assert ctx.services.guest_payments.count_active_payments() == 0
+    assert (
+        ctx.services.guest_payments.count_active_payments(
+            _default_collection_id(ctx)
+        )
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_collections_list_selection_and_switch_collection(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    ctx = _make_ctx(db, admin_id=admin_id)
+    home = _default_collection(ctx)
+    home_id = int(home.id)
+    _add_user(ctx, 51, username="home_user", first_name="Домашний")
+    trip = _create_collection(
+        ctx,
+        title="Поездка",
+        amount="100",
+        currency="USD",
+        tolerance="5",
+    )
+    trip_id = int(trip.id)
+    ctx.services.collections.add_participant(trip_id, admin_id)
+    _add_user(
+        ctx,
+        50,
+        username="rider",
+        first_name="Гонщик",
+        collection_id=trip_id,
+    )
+    ctx.services.guest_payments.record_payment(
+        home_id,
+        user_id=51,
+        amount_minor=500000,
+        currency="KZT",
+        source="manual",
+    )
+    plugin, dp = _make_plugin_stack(ctx)
+    state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
+
+    list_id, list_message = await _open_collections(
+        dp, bot, session, ctx, update_id=1
+    )
+    assert "Дом" in list_message.text
+    assert "Поездка" in list_message.text
+    assert "оплатили <b>1</b> из <b>2</b>" in list_message.text
+    assert "оплатили <b>0</b> из <b>2</b>" in list_message.text
+    assert (
+        _button_by_cb(
+            list_message.reply_markup, f"{ui.COLLECTION_PREFIX}{home_id}"
+        )
+        is not None
+    )
+    assert (
+        _button_by_cb(
+            list_message.reply_markup, f"{ui.COLLECTION_PREFIX}{trip_id}"
+        )
+        is not None
+    )
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            2,
+            chat_id=admin_id,
+            message_id=list_id,
+            user_id=admin_id,
+            data=f"{ui.COLLECTION_PREFIX}{home_id}",
+        ),
+    )
+    menu_message = _edited(session, list_id)[-1]
+    assert "Сбор: <b>Дом</b>" in menu_message.text
+    assert "Оплатили: <b>1</b>" in menu_message.text
+    assert "5 000 ₸ (±10%)" in menu_message.text
+    assert _button_by_cb(menu_message.reply_markup, ui.COLLECTIONS_CB)
+
+    # Start manual input then return to the collection list: flow resets.
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            3,
+            chat_id=admin_id,
+            message_id=list_id,
+            user_id=admin_id,
+            data=ui.MANUAL_CB,
+        ),
+    )
+    assert await state.get_state() == GuestPaymentsStates.waiting_manual.state
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            4,
+            chat_id=admin_id,
+            message_id=list_id,
+            user_id=admin_id,
+            data=ui.COLLECTIONS_CB,
+        ),
+    )
+    assert await state.get_state() is None
+    list_again = _edited(session, list_id)[-1]
+    assert "Выберите сбор." in list_again.text
+    assert "Поездка" in list_again.text
+
+    # Select the second collection: menu is scoped to it.
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            5,
+            chat_id=admin_id,
+            message_id=list_id,
+            user_id=admin_id,
+            data=f"{ui.COLLECTION_PREFIX}{trip_id}",
+        ),
+    )
+    trip_menu = _edited(session, list_id)[-1]
+    assert "Сбор: <b>Поездка</b>" in trip_menu.text
+    assert "Оплатили: <b>0</b>" in trip_menu.text
+    assert "Не оплатили: <b>2</b>" in trip_menu.text
+    assert "±5%" in trip_menu.text
+
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            6,
+            chat_id=admin_id,
+            message_id=list_id,
+            user_id=admin_id,
+            data=ui.MANUAL_CB,
+        ),
+    )
+    await dp.feed_update(
+        bot,
+        _message_update(
+            7, chat_id=admin_id, user_id=admin_id, text="Гонщик"
+        ),
+    )
+    confirm_id, confirm = _last_sent(session, admin_id)
+    assert "Гонщик" in confirm.text
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            8,
+            chat_id=admin_id,
+            message_id=confirm_id,
+            user_id=admin_id,
+            data=_button_starting(
+                confirm.reply_markup, ui.CONFIRM_PREFIX
+            ).callback_data,
+        ),
+    )
+    payment = ctx.services.guest_payments.get_active_for_user(trip_id, 50)
+    assert payment is not None
+    assert payment.collection_id == trip_id
+    assert payment.amount_minor == 10000
+    assert payment.currency == "USD"
+    assert (
+        ctx.services.guest_payments.get_active_for_user(home_id, 50)
+        is None
+    )
+    assert (await state.get_state()) is None
+    assert _tracked(ctx, admin_id)
+
+
+@pytest.mark.asyncio
+async def test_manual_not_participant_and_admin_payment(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    ctx = _make_ctx(db, admin_id=admin_id)
+    _add_user(
+        ctx,
+        60,
+        username="petr",
+        first_name="Пётр",
+        participant=False,
+    )
+    plugin, dp = _make_plugin_stack(ctx)
+    state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
+    menu_id, menu = await _open_menu(dp, bot, session, ctx)
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            2,
+            chat_id=admin_id,
+            message_id=menu_id,
+            user_id=admin_id,
+            data=ui.MANUAL_CB,
+        ),
+    )
+    await dp.feed_update(
+        bot,
+        _message_update(
+            3, chat_id=admin_id, user_id=admin_id, text="Пётр"
+        ),
+    )
+    prompt = _edited(session, menu_id)[-1]
+    assert "не участник сбора" in prompt.text
+    assert await state.get_state() == GuestPaymentsStates.waiting_manual.state
+
+    await dp.feed_update(
+        bot,
+        _message_update(
+            4, chat_id=admin_id, user_id=admin_id, text="Admin"
+        ),
+    )
+    confirm_id, confirm = _last_sent(session, admin_id)
+    assert "Admin @admin" in confirm.text
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            5,
+            chat_id=admin_id,
+            message_id=confirm_id,
+            user_id=admin_id,
+            data=_button_starting(
+                confirm.reply_markup, ui.CONFIRM_PREFIX
+            ).callback_data,
+        ),
+    )
+    payment = ctx.services.guest_payments.get_active_for_user(
+        _default_collection_id(ctx), admin_id
+    )
+    assert payment is not None
+    assert payment.user_id == admin_id
+    assert payment.source == "manual"
+
+
+@pytest.mark.asyncio
+async def test_pdf_not_participant_outcome_and_fee_change_rejects_confirm(
+    db, bot_and_session, admin_id, monkeypatch
+):
+    bot, session = bot_and_session
+    ctx = _make_ctx(db, admin_id=admin_id)
+    cid = _default_collection_id(ctx)
+    _add_user(ctx, 80, username="ivan", first_name="Иван", last_name="Петров")
+    _add_user(
+        ctx, 81, username="petr", first_name="Пётр", participant=False
+    )
+    import bot.plugins.system.guest_payments.handlers as handlers_mod
+
+    parsed_holder: dict[str, Any] = {
+        "value": parse_statement_text(
+            "25.12.26 + 5 000,00 ₸ Пополнение Пётр\n"
+        )
+    }
+    monkeypatch.setattr(
+        handlers_mod, "parse_statement_pdf", lambda data: parsed_holder["value"]
+    )
+    bot.download = AsyncMock(
+        side_effect=lambda *args, **kwargs: BytesIO(b"%PDF-1.7 x")
+    )
+    plugin, dp = _make_plugin_stack(ctx)
+    state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
+    menu_id, menu = await _open_menu(dp, bot, session, ctx, update_id=1)
+
+    async def _upload(update_id: int) -> None:
+        await dp.feed_update(
+            bot,
+            _callback_update(
+                update_id,
+                chat_id=admin_id,
+                message_id=menu_id,
+                user_id=admin_id,
+                data=ui.PDF_CB,
+            ),
+        )
+        await dp.feed_update(
+            bot,
+            _message_update(
+                update_id + 1,
+                chat_id=admin_id,
+                user_id=admin_id,
+                document={
+                    "file_id": "f",
+                    "file_unique_id": "u",
+                    "file_name": "statement.pdf",
+                    "mime_type": "application/pdf",
+                    "file_size": 10,
+                },
+            ),
+        )
+
+    await _upload(2)
+    report_id, report = _last_sent(session, admin_id)
+    assert "Не участник сбора" in report.text
+    assert "Пётр" in report.text
+    assert await state.get_state() is None
+    assert ctx.services.guest_payments.count_active_payments(cid) == 0
+
+    # Reopen and load a statement with a valid participant row.
+    menu_id2, _menu2 = await _open_menu(
+        dp, bot, session, ctx, update_id=20
+    )
+    menu_id = menu_id2
+    parsed_holder["value"] = parse_statement_text(
+        "25.12.26 + 5 000,00 ₸ Пополнение Иван Петров\n"
+    )
+    await _upload(31)
+    confirm_id, confirm = _last_sent(session, admin_id)
+    assert "Иван Петров" in confirm.text
+    assert await state.get_state() == GuestPaymentsStates.waiting_confirm.state
+
+    ctx.services.collections.update_collection(cid, fee_amount="6000")
+    answers_before = len(_answers(session))
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            33,
+            chat_id=admin_id,
+            message_id=confirm_id,
+            user_id=admin_id,
+            data=_button_starting(
+                confirm.reply_markup, ui.CONFIRM_PREFIX
+            ).callback_data,
+        ),
+    )
+    assert confirm_id in _deleted_ids(session)
+    assert await state.get_state() is None
+    assert ctx.services.guest_payments.count_active_payments(cid) == 0
+    assert any(
+        "изменились" in (getattr(a, "text", "") or "")
+        for a in _answers(session)[answers_before:]
+    )
+    notifications = [m.text or "" for _, m in _sent(session, admin_id)]
+    assert any("Параметры сбора изменились" in text for text in notifications)
+    session_obj = plugin._controller._sessions.get(admin_id)
+    assert session_obj is not None
+    assert session_obj.collection_id == cid
+    assert session_obj.statement is None
+    assert session_obj.confirm is None
+
+
+@pytest.mark.asyncio
+async def test_unavailable_collection_alert_on_action(
+    db, bot_and_session, admin_id
+):
+    bot, session = bot_and_session
+    ctx = _make_ctx(db, admin_id=admin_id)
+    cid = _default_collection_id(ctx)
+    plugin, dp = _make_plugin_stack(ctx)
+    state = dp.fsm.get_context(bot, chat_id=admin_id, user_id=admin_id)
+    menu_id, menu = await _open_menu(dp, bot, session, ctx)
+    # Simulate a broken collection configuration in DB.
+    ctx.services.db.run_tx(
+        lambda s: setattr(
+            s.get(PaymentCollection, cid), "currency", "ABC"
+        )
+    )
+    answers_before = len(_answers(session))
+    edits_before = len(_edited(session, menu_id))
+    await dp.feed_update(
+        bot,
+        _callback_update(
+            2,
+            chat_id=admin_id,
+            message_id=menu_id,
+            user_id=admin_id,
+            data=ui.PDF_CB,
+        ),
+    )
+    assert await state.get_state() is None
+    assert len(_edited(session, menu_id)) == edits_before
+    assert any(
+        ui.COLLECTION_UNAVAILABLE_TEXT
+        in (getattr(a, "text", "") or "")
+        for a in _answers(session)[answers_before:]
+    )

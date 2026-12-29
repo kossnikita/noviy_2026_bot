@@ -6,7 +6,7 @@ import time
 from fastapi import APIRouter, Request
 
 from api.deps import ServicesDep
-from api.miniapp_api.common import finance_summary, require_admin
+from api.miniapp_api.common import finance_overview, require_admin
 from api.schemas import (
     MiniAppAccessOut,
     MiniAppAccessPatch,
@@ -65,7 +65,7 @@ def get_overview(
             max_tracks_per_user=snapshot.max_tracks_per_user,
             max_track_duration_ms=snapshot.max_track_duration_ms,
         ),
-        finance=finance_summary(services),
+        finance=finance_overview(services),
     )
 
 

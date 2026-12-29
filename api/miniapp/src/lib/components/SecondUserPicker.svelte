@@ -22,7 +22,15 @@
 
   let dialog: HTMLDialogElement | undefined = $state();
   let query = $state('');
-  let status = $state<'idle' | 'ok' | 'not_found' | 'already_paid' | 'same_as_first' | 'error'>('idle');
+  let status = $state<
+    | 'idle'
+    | 'ok'
+    | 'not_found'
+    | 'not_participant'
+    | 'already_paid'
+    | 'same_as_first'
+    | 'error'
+  >('idle');
   let candidate = $state<Candidate | null>(null);
   let error = $state<string | null>(null);
   let looking = $state(false);
@@ -73,6 +81,8 @@
         status = 'already_paid';
       } else if (result.status === 'same_as_first') {
         status = 'same_as_first';
+      } else if (result.status === 'not_participant') {
+        status = 'not_participant';
       } else {
         status = 'not_found';
       }
@@ -168,6 +178,8 @@
       <p class="alert warn">
         Пользователь не найден. Проверьте имя или username.
       </p>
+    {:else if status === 'not_participant'}
+      <p class="alert warn">Пользователь не участвует в сборе.</p>
     {:else if status === 'already_paid'}
       <p class="alert warn">Этот пользователь уже оплатил.</p>
     {:else if status === 'same_as_first'}

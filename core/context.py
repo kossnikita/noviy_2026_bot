@@ -12,6 +12,7 @@ from core.services import (
     ApiTokenService,
     BlacklistService,
     ChatService,
+    CollectionService,
     GuestPaymentService,
     GuestPaymentsWorkflowService,
     OutboxService,
@@ -33,6 +34,7 @@ class Services:
     db: Db
     users: UserService
     chats: ChatService
+    collections: CollectionService
     guest_payments: GuestPaymentService
     guest_payments_workflow: GuestPaymentsWorkflowService
     blacklist: BlacklistService
@@ -75,14 +77,16 @@ def build_services(
     resolved_player = player if player is not None else PlayerService(db, tracks)
     settings = SettingsService(db)
     users = UserService(db)
+    collections = CollectionService(db)
     guest_payments = GuestPaymentService(db)
     services = Services(
         db=db,
         users=users,
         chats=ChatService(db),
+        collections=collections,
         guest_payments=guest_payments,
         guest_payments_workflow=GuestPaymentsWorkflowService(
-            guest_payments, users
+            guest_payments, users, collections
         ),
         blacklist=BlacklistService(db),
         settings=settings,

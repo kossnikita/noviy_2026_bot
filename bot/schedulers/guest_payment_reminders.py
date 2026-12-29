@@ -8,10 +8,6 @@ from typing import Any, Iterable, Optional
 from aiogram import Bot
 
 from bot.config import Config
-from core.services.guest_payments import (
-    FeeConfigError,
-    parse_fee_config,
-)
 from bot.routers.admin.time_utils import get_timezone
 from bot.ui import DISABLED_PREVIEW, esc
 from bot.utils.telegram_errors import is_permanent_telegram_error
@@ -67,26 +63,37 @@ def _user_link(user: Any) -> str:
     return f'• <a href="tg://user?id={user_id}">{esc(label)}</a>'
 
 
-def _header(total: int) -> list[str]:
-    return [_REMINDER_TITLE, f"Должников: <b>{total}</b>"]
+def _header(total: int, collection_title: str) -> list[str]:
+    return [
+        _REMINDER_TITLE,
+        f"Сбор: <b>{esc(collection_title)}</b>",
+        f"Должников: <b>{total}</b>",
+    ]
 
 
 def _render_part(
-    total: int, lines: list[str], *, part: int, parts: int
+    total: int,
+    lines: list[str],
+    *,
+    collection_title: str,
+    part: int,
+    parts: int,
 ) -> str:
-    header = _header(total)
+    header = _header(total, collection_title)
     if parts > 1:
         header.append(f"(часть {part}/{parts})")
     return "\n".join(header) + "\n\n" + "\n".join(lines)
 
 
-def build_reminder_messages(users: Iterable[Any]) -> list[str]:
+def build_reminder_messages(
+    users: Iterable[Any], *, collection_title: str
+) -> list[str]:
     lines = [_user_link(user) for user in users]
     if not lines:
         return []
     total = len(lines)
     header_reserve = (
-        len("\n".join(_header(total)))
+        len("\n".join(_header(total, collection_title)))
         + 2
         + len(_REMINDER_PART_MARKER_RESERVE)
     )
@@ -110,7 +117,13 @@ def build_reminder_messages(users: Iterable[Any]) -> list[str]:
         chunks.append(current)
     parts = len(chunks)
     return [
-        _render_part(total, chunk, part=index + 1, parts=parts)
+        _render_part(
+            total,
+            chunk,
+            collection_title=collection_title,
+            part=index + 1,
+            parts=parts,
+        )
         for index, chunk in enumerate(chunks)
     ]
 
@@ -130,35 +143,47 @@ def maybe_schedule_due_reminders(
     local = now.astimezone(get_timezone(tz_name))
     if local.strftime("%H:%M") != target_time:
         return 0
+    collections = services.collections.list_reminder_collections()
+    if not collections:
+        return 0
     local_date = local.strftime("%Y-%m-%d")
     last_date = services.settings.get(
         SettingKey.GUEST_PAYMENT_REMINDER_LAST_DATE
     )
     if last_date == local_date:
         return 0
-    users = services.guest_payments.list_all_unpaid_users()
     chat_ids = services.chats.group_chat_ids()
-    messages = build_reminder_messages(users)
     created = 0
-    total_parts = len(messages)
-    for chat_id in chat_ids:
-        for part, text in enumerate(messages, start=1):
-            dedup_key = (
-                f"guest_payment_reminder:{local_date}:{chat_id}:{part}"
-            )
-            enqueued = services.outbox.enqueue(
-                kind=OutboxJobKind.GUEST_PAYMENT_REMINDER,
-                dedup_key=dedup_key,
-                payload={
-                    "chat_id": chat_id,
-                    "text": text,
-                    "date": local_date,
-                    "part": part,
-                    "parts": total_parts,
-                },
-            )
-            if enqueued:
-                created += 1
+    for collection in collections:
+        users = services.guest_payments.list_all_unpaid_users(
+            int(collection.id)
+        )
+        if not users:
+            continue
+        messages = build_reminder_messages(
+            users, collection_title=collection.title
+        )
+        total_parts = len(messages)
+        for chat_id in chat_ids:
+            for part, text in enumerate(messages, start=1):
+                dedup_key = (
+                    f"guest_payment_reminder:{local_date}:"
+                    f"{int(collection.id)}:{chat_id}:{part}"
+                )
+                enqueued = services.outbox.enqueue(
+                    kind=OutboxJobKind.GUEST_PAYMENT_REMINDER,
+                    dedup_key=dedup_key,
+                    payload={
+                        "chat_id": chat_id,
+                        "text": text,
+                        "date": local_date,
+                        "part": part,
+                        "parts": total_parts,
+                        "collection_id": int(collection.id),
+                    },
+                )
+                if enqueued:
+                    created += 1
     services.settings.set(
         SettingKey.GUEST_PAYMENT_REMINDER_LAST_DATE, local_date
     )
@@ -167,7 +192,7 @@ def maybe_schedule_due_reminders(
 
 def _parse_reminder_payload(
     payload: dict[str, Any],
-) -> Optional[tuple[int, str, str]]:
+) -> Optional[tuple[int, str, str, Optional[int]]]:
     chat_id_raw = payload.get("chat_id")
     if chat_id_raw is None:
         return None
@@ -181,7 +206,14 @@ def _parse_reminder_payload(
         return None
     if not isinstance(date, str) or not date.strip():
         return None
-    return chat_id, text, date
+    collection_id_raw = payload.get("collection_id")
+    collection_id: Optional[int] = None
+    if collection_id_raw is not None:
+        try:
+            collection_id = int(collection_id_raw)
+        except (TypeError, ValueError):
+            return None
+    return chat_id, text, date, collection_id
 
 
 async def process_guest_payment_reminder_jobs(
@@ -219,7 +251,7 @@ async def process_guest_payment_reminder_jobs(
                 "Invalid guest_payment_reminder payload job_id=%s", job.id
             )
             continue
-        chat_id, text, date = parsed
+        chat_id, text, date, collection_id = parsed
         if date != today_local:
             await asyncio.to_thread(services.outbox.cancel_job, job.id)
             _LOG.info(
@@ -253,7 +285,9 @@ async def process_guest_payment_reminder_jobs(
             continue
         await asyncio.to_thread(services.outbox.complete_job, job.id)
         _LOG.info(
-            "Sent guest payment reminder chat_id=%s date=%s part=%s/%s",
+            "Sent guest payment reminder collection_id=%s chat_id=%s "
+            "date=%s part=%s/%s",
+            collection_id,
             chat_id,
             date,
             (job.payload or {}).get("part"),
@@ -273,14 +307,6 @@ def resolve_reminder_target_time(
     target_time = parse_reminder_time(raw)
     if target_time is None:
         return None, f"invalid GUEST_FEE_REMINDER_TIME={raw!r}"
-    try:
-        parse_fee_config(
-            config.guest_fee_amount,
-            config.guest_fee_currency,
-            config.guest_fee_tolerance_percent,
-        )
-    except FeeConfigError as exc:
-        return None, str(exc)
     return target_time, ""
 
 

@@ -45,7 +45,8 @@ def _user(
     )
 
 
-def _setup_users(services, count: int, *, start: int = 10, **kwargs) -> None:
+def _setup_users(services, count: int, *, start: int = 10, **kwargs) -> list[int]:
+    ids: list[int] = []
     for index in range(count):
         user_id = start + index
         services.users.create_user(
@@ -56,6 +57,27 @@ def _setup_users(services, count: int, *, start: int = 10, **kwargs) -> None:
             is_admin=False,
             is_blacklisted=False,
         )
+        ids.append(user_id)
+    return ids
+
+
+def _setup_collection(
+    services,
+    user_ids=(),
+    *,
+    title: str = "Дом",
+    reminders_enabled: bool = True,
+):
+    collection = services.collections.create_collection(
+        title=title,
+        fee_amount="5000",
+        currency="KZT",
+        tolerance_percent="10",
+        reminders_enabled=reminders_enabled,
+    )
+    for uid in user_ids:
+        services.collections.add_participant(int(collection.id), int(uid))
+    return collection
 
 
 def _setup_groups(services, chat_ids: list[int]) -> None:
@@ -84,7 +106,8 @@ def test_parse_reminder_time():
 
 
 def test_build_reminder_messages_empty():
-    assert build_reminder_messages([]) == []
+    assert build_reminder_messages([], collection_title="Дом") == []
+    assert build_reminder_messages([], collection_title="<Дом>") == []
 
 
 def test_build_reminder_messages_links_labels_and_escaping():
@@ -99,10 +122,13 @@ def test_build_reminder_messages_links_labels_and_escaping():
             username="evil",
         ),
     ]
-    messages = build_reminder_messages(users)
+    messages = build_reminder_messages(
+        users, collection_title="<Дом & Co>"
+    )
     assert len(messages) == 1
     text = messages[0]
     assert "Напоминание об оплате взноса" in text
+    assert "Сбор: <b>&lt;Дом &amp; Co&gt;</b>" in text
     assert "Должников: <b>4</b>" in text
     assert "часть" not in text
     assert '<a href="tg://user?id=1">Анна Иванова</a>' in text
@@ -117,8 +143,9 @@ def test_build_reminder_messages_links_labels_and_escaping():
 
 def test_build_reminder_messages_splits_by_max_users():
     users = [_user(i, first_name=f"User {i}") for i in range(1, 27)]
-    messages = build_reminder_messages(users)
+    messages = build_reminder_messages(users, collection_title="Дом")
     assert len(messages) == 2
+    assert all("Сбор: <b>Дом</b>" in text for text in messages)
     assert "(часть 1/2)" in messages[0]
     assert "(часть 2/2)" in messages[1]
     assert messages[0].count('href="tg://user?id=') == 25
@@ -131,7 +158,9 @@ def test_build_reminder_messages_splits_by_chars():
     users = [
         _user(i, first_name="X" * 200) for i in range(1, 41)
     ]
-    messages = build_reminder_messages(users)
+    messages = build_reminder_messages(
+        users, collection_title="Очень длинное название сбора " + "Y" * 60
+    )
     assert len(messages) > 2
     assert all(len(text) <= REMINDER_MAX_CHARS for text in messages)
     assert sum(
@@ -141,11 +170,16 @@ def test_build_reminder_messages_splits_by_chars():
     total_parts = len(messages)
     assert f"(часть 1/{total_parts})" in messages[0]
     assert f"(часть {total_parts}/{total_parts})" in messages[-1]
+    assert all(
+        "Сбор: <b>Очень длинное название сбора" in text
+        for text in messages
+    )
 
 
 def test_maybe_schedule_only_at_matching_minute(db):
     services = build_services(db)
-    _setup_users(services, 2)
+    ids = _setup_users(services, 2)
+    _setup_collection(services, ids)
     _setup_groups(services, [-1001])
 
     wrong_time = datetime(2026, 1, 1, 7, 5, tzinfo=UTC)
@@ -176,7 +210,9 @@ def test_maybe_schedule_only_at_matching_minute(db):
 
 def test_maybe_schedule_once_per_date_and_dedup(db):
     services = build_services(db)
-    _setup_users(services, 2)
+    ids = _setup_users(services, 2)
+    collection = _setup_collection(services, ids)
+    cid = int(collection.id)
     _setup_groups(services, [-1001, -1002])
 
     created = maybe_schedule_due_reminders(
@@ -207,11 +243,12 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
     )
     assert replayed == 0
 
-    dedup_key = "guest_payment_reminder:2026-01-01:-1001:1"
+    dedup_key = f"guest_payment_reminder:2026-01-01:{cid}:-1001:1"
     job = services.outbox.get_by_dedup(dedup_key)
     assert job is not None
     assert job.kind == OutboxJobKind.GUEST_PAYMENT_REMINDER
     assert job.payload_json is not None
+    assert f'"collection_id": {cid}' in job.payload_json
 
     next_day = maybe_schedule_due_reminders(
         services=services,
@@ -221,13 +258,15 @@ def test_maybe_schedule_once_per_date_and_dedup(db):
     )
     assert next_day == 2
     assert services.outbox.get_by_dedup(
-        "guest_payment_reminder:2026-01-02:-1001:1"
+        f"guest_payment_reminder:2026-01-02:{cid}:-1001:1"
     ) is not None
 
 
 def test_maybe_schedule_multiple_parts_per_group(db):
     services = build_services(db)
-    _setup_users(services, 26)
+    ids = _setup_users(services, 26)
+    collection = _setup_collection(services, ids)
+    cid = int(collection.id)
     _setup_groups(services, [-1001, -1002])
 
     created = maybe_schedule_due_reminders(
@@ -238,10 +277,10 @@ def test_maybe_schedule_multiple_parts_per_group(db):
     )
     assert created == 4
     first = services.outbox.get_by_dedup(
-        "guest_payment_reminder:2026-01-01:-1001:1"
+        f"guest_payment_reminder:2026-01-01:{cid}:-1001:1"
     )
     second = services.outbox.get_by_dedup(
-        "guest_payment_reminder:2026-01-01:-1001:2"
+        f"guest_payment_reminder:2026-01-01:{cid}:-1001:2"
     )
     assert first is not None and second is not None
     assert "(часть 1/2)" in first.payload_json
@@ -250,6 +289,7 @@ def test_maybe_schedule_multiple_parts_per_group(db):
 
 def test_maybe_schedule_no_debtors_records_date(db):
     services = build_services(db)
+    _setup_collection(services, [])
     _setup_groups(services, [-1001])
 
     created = maybe_schedule_due_reminders(
@@ -266,7 +306,8 @@ def test_maybe_schedule_no_debtors_records_date(db):
 
 def test_maybe_schedule_no_groups_records_date(db):
     services = build_services(db)
-    _setup_users(services, 2)
+    ids = _setup_users(services, 2)
+    _setup_collection(services, ids)
 
     created = maybe_schedule_due_reminders(
         services=services,
@@ -280,9 +321,64 @@ def test_maybe_schedule_no_groups_records_date(db):
     ) == "2026-01-01"
 
 
+def test_maybe_schedule_gate_without_enabled_collections(db):
+    services = build_services(db)
+    ids = _setup_users(services, 2)
+    _setup_collection(services, ids, reminders_enabled=False)
+    _setup_groups(services, [-1001])
+
+    created = maybe_schedule_due_reminders(
+        services=services,
+        now_utc=NOW_UTC,
+        tz_name=TZ_NAME,
+        target_time=TARGET_TIME,
+    )
+    assert created == 0
+    assert services.settings.get(
+        SettingKey.GUEST_PAYMENT_REMINDER_LAST_DATE
+    ) is None
+
+
+def test_maybe_schedule_multiple_collections_separately(db):
+    services = build_services(db)
+    ids = _setup_users(services, 3)
+    first = _setup_collection(services, ids[:2], title="Первый")
+    second = _setup_collection(services, ids[1:], title="Второй")
+    services.guest_payments.record_payment(
+        int(first.id),
+        user_id=ids[0],
+        amount_minor=500000,
+        currency="KZT",
+    )
+    _setup_groups(services, [-1001])
+
+    created = maybe_schedule_due_reminders(
+        services=services,
+        now_utc=NOW_UTC,
+        tz_name=TZ_NAME,
+        target_time=TARGET_TIME,
+    )
+    assert created == 2
+    first_job = services.outbox.get_by_dedup(
+        f"guest_payment_reminder:2026-01-01:{int(first.id)}:-1001:1"
+    )
+    second_job = services.outbox.get_by_dedup(
+        f"guest_payment_reminder:2026-01-01:{int(second.id)}:-1001:1"
+    )
+    assert first_job is not None and second_job is not None
+    assert "Первый" in first_job.payload_json
+    assert "Второй" in second_job.payload_json
+    assert f'"collection_id": {int(first.id)}' in first_job.payload_json
+    assert f'"collection_id": {int(second.id)}' in second_job.payload_json
+    # First collection has one debtor (ids[1]); second has two (ids[1], ids[2]).
+    assert "Должников: <b>1</b>" in first_job.payload_json
+    assert "Должников: <b>2</b>" in second_job.payload_json
+
+
 def test_maybe_schedule_enqueue_error_allows_retry(db, monkeypatch):
     services = build_services(db)
-    _setup_users(services, 2)
+    ids = _setup_users(services, 2)
+    _setup_collection(services, ids)
     _setup_groups(services, [-1001])
 
     def _boom(**_kwargs):
@@ -341,6 +437,7 @@ async def test_process_jobs_sends_html_and_completes(
             "date": "2026-01-01",
             "part": 1,
             "parts": 1,
+            "collection_id": 1,
         },
     )
     processed = await process_guest_payment_reminder_jobs(
@@ -496,24 +593,15 @@ async def test_process_jobs_respects_pass_limit(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("reminder_time", "amount"),
-    [
-        ("", "5000"),
-        ("25:00", "5000"),
-        ("10:00", ""),
-    ],
-)
-async def test_run_reminders_disabled_on_invalid_config(
-    db, reminder_time, amount
-):
+@pytest.mark.parametrize("reminder_time", ["", "25:00"])
+async def test_run_reminders_disabled_on_invalid_time(db, reminder_time):
     services = build_services(db)
-    _setup_users(services, 2)
+    ids = _setup_users(services, 2)
+    _setup_collection(services, ids)
     _setup_groups(services, [-1001])
     config = Config(
         bot_token="42:TEST",
         admin_id=999,
-        guest_fee_amount=amount,
         guest_fee_reminder_time=reminder_time,
     )
     await run_guest_payment_reminders(
@@ -524,3 +612,15 @@ async def test_run_reminders_disabled_on_invalid_config(
     assert services.settings.get(
         SettingKey.GUEST_PAYMENT_REMINDER_LAST_DATE
     ) is None
+
+
+def test_resolve_reminder_target_time_ignores_fee_env(monkeypatch):
+    monkeypatch.setenv("GUEST_FEE_AMOUNT", "not-a-number")
+    config = Config(
+        bot_token="42:TEST",
+        admin_id=999,
+        guest_fee_reminder_time="10:00",
+    )
+    target, problem = reminders.resolve_reminder_target_time(config)
+    assert target == "10:00"
+    assert problem == ""

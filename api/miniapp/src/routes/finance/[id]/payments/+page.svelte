@@ -1,19 +1,26 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import { fetchPayments, type Payment } from '#lib/api/index.ts';
   import Pager from '#lib/components/Pager.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import SkeletonList from '#lib/components/SkeletonList.svelte';
   import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
-  import { formatDateTime, formatMoney, pluralize, userDisplayName } from '#lib/format.ts';
+  import {
+    formatDateTime,
+    formatMoney,
+    pluralize,
+    userDisplayName,
+  } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
 
   const PAGE_SIZE = 20;
+  const collectionId = $derived(Number(page.params.id));
 
   let items = $state<Payment[]>([]);
   let total = $state(0);
-  let page = $state(0);
+  let pageNumber = $state(0);
   let loading = $state(true);
   let error = $state<string | null>(null);
 
@@ -22,13 +29,22 @@
   }
 
   async function load(targetPage: number): Promise<void> {
+    if (!Number.isInteger(collectionId) || collectionId <= 0) {
+      error = 'Сбор не найден.';
+      loading = false;
+      return;
+    }
     loading = true;
     error = null;
     try {
-      const data = await fetchPayments(PAGE_SIZE, targetPage * PAGE_SIZE);
+      const data = await fetchPayments(
+        collectionId,
+        PAGE_SIZE,
+        targetPage * PAGE_SIZE,
+      );
       items = data.items;
       total = data.total;
-      page = targetPage;
+      pageNumber = targetPage;
     } catch (err) {
       error = session.errorMessage(err);
     } finally {
@@ -59,6 +75,12 @@
         </p>
       {/if}
     </div>
+    <a
+      class="btn small"
+      href={resolve('/finance/[id]', { id: String(collectionId) })}
+    >
+      К сбору
+    </a>
   </header>
 
   <section class="panel" aria-busy={loading && items.length > 0}>
@@ -69,7 +91,11 @@
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>
-        <button type="button" class="btn" onclick={() => void load(page)}>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => void load(pageNumber)}
+        >
           Повторить
         </button>
       </div>
@@ -91,8 +117,9 @@
           <li>
             <a
               class="row-link"
-              href={resolve('/finance/payments/[id]', {
-                id: String(payment.id),
+              href={resolve('/finance/[id]/payments/[paymentId]', {
+                id: String(collectionId),
+                paymentId: String(payment.id),
               })}
             >
               <span>
@@ -121,7 +148,7 @@
       </ul>
       <Pager
         {total}
-        {page}
+        page={pageNumber}
         pageSize={PAGE_SIZE}
         {loading}
         onPage={(next) => void load(next)}

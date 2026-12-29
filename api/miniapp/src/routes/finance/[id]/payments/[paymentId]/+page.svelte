@@ -17,7 +17,8 @@
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
 
-  const paymentId = $derived(Number(page.params.id));
+  const collectionId = $derived(Number(page.params.id));
+  const paymentId = $derived(Number(page.params.paymentId));
 
   let payment = $state<Payment | null>(null);
   let loading = $state(true);
@@ -58,7 +59,11 @@
       await cancelPayment(payment.id);
       confirmOpen = false;
       toast.show('Оплата отменена');
-      await goto(resolve('/finance/payments'));
+      await goto(
+        resolve('/finance/[id]/payments', {
+          id: String(collectionId),
+        }),
+      );
     } catch (error) {
       actionError = session.errorMessage(error);
       confirmOpen = false;
@@ -88,6 +93,12 @@
         <p class="subtitle">№ {payment.id}</p>
       {/if}
     </div>
+    <a
+      class="btn small"
+      href={resolve('/finance/[id]/payments', { id: String(collectionId) })}
+    >
+      К списку
+    </a>
   </header>
 
   {#if loading && !payment}
@@ -114,7 +125,14 @@
     <section class="panel notice">
       <p class="alert error" role="alert">{loadError}</p>
       <div class="actions">
-        <a class="btn" href={resolve('/finance/payments')}>К списку</a>
+        <a
+          class="btn"
+          href={resolve('/finance/[id]/payments', {
+            id: String(collectionId),
+          })}
+        >
+          К списку
+        </a>
       </div>
     </section>
   {:else if payment}

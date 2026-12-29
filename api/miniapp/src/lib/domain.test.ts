@@ -70,18 +70,37 @@ describe('track acceptance state', () => {
 });
 
 describe('finance summary text', () => {
-  it('returns a disabled label when finance is not configured', () => {
+  it('returns an empty label when there are no collections', () => {
     expect(
-      financeSummaryText({ available: false, unpaid_count: 4 }),
-    ).toBe('Не настроены');
+      financeSummaryText({
+        available: false,
+        collections_count: 0,
+        unpaid_count: 4,
+      }),
+    ).toBe('Сборы не созданы');
   });
 
-  it('uses Russian plural forms for unpaid guests', () => {
+  it('uses Russian plural forms for collections and unpaid guests', () => {
     expect(
-      financeSummaryText({ available: true, unpaid_count: 1 }),
-    ).toBe('1 не оплатил');
+      financeSummaryText({
+        available: true,
+        collections_count: 1,
+        unpaid_count: 1,
+      }),
+    ).toBe('1 сбор · 1 не оплатил');
     expect(
-      financeSummaryText({ available: true, unpaid_count: 3 }),
-    ).toBe('3 не оплатили');
+      financeSummaryText({
+        available: true,
+        collections_count: 2,
+        unpaid_count: 3,
+      }),
+    ).toBe('2 сбора · 3 не оплатили');
+    expect(
+      financeSummaryText({
+        available: true,
+        collections_count: 5,
+        unpaid_count: 0,
+      }),
+    ).toBe('5 сборов · 0 не оплатили');
   });
 });

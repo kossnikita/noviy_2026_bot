@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
     confirmManualPayment,
-    fetchFinanceSummary,
+    fetchCollectionSummary,
     lookupManualPayment,
     type CandidateLookup,
-    type FinanceSummary,
+    type CollectionSummary,
     type PaymentAction,
   } from '#lib/api/index.ts';
   import {
@@ -18,7 +19,9 @@
   import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import { session } from '#lib/session.svelte.ts';
 
-  let summary = $state<FinanceSummary | null>(null);
+  const collectionId = $derived(Number(page.params.id));
+
+  let summary = $state<CollectionSummary | null>(null);
   let loadingSummary = $state(true);
   let summaryError = $state<string | null>(null);
   let query = $state('');
@@ -35,10 +38,15 @@
   );
 
   async function loadSummary(): Promise<void> {
+    if (!Number.isInteger(collectionId) || collectionId <= 0) {
+      summaryError = 'Сбор не найден.';
+      loadingSummary = false;
+      return;
+    }
     loadingSummary = true;
     summaryError = null;
     try {
-      summary = await fetchFinanceSummary();
+      summary = await fetchCollectionSummary(collectionId);
     } catch (err) {
       summaryError = session.errorMessage(err);
     } finally {
@@ -57,7 +65,7 @@
     lookupResult = null;
     try {
       searchedQuery = text;
-      lookupResult = await lookupManualPayment(text);
+      lookupResult = await lookupManualPayment(collectionId, text);
     } catch (err) {
       error = session.errorMessage(err);
     } finally {
@@ -72,7 +80,11 @@
     confirming = true;
     error = null;
     try {
-      action = await confirmManualPayment(searchedQuery, candidate.user_id);
+      action = await confirmManualPayment(
+        collectionId,
+        searchedQuery,
+        candidate.user_id,
+      );
     } catch (err) {
       error = session.errorMessage(err);
     } finally {
@@ -101,8 +113,16 @@
   <header class="screen-head">
     <div>
       <h1 class="page-title">Добавить оплату</h1>
-      <p class="subtitle">Ручная отметка оплаты гостя</p>
+      <p class="subtitle">
+        {summary?.title ? `${summary.title} · ` : ''}Ручная отметка оплаты участника
+      </p>
     </div>
+    <a
+      class="btn small"
+      href={resolve('/finance/[id]', { id: String(collectionId) })}
+    >
+      К сбору
+    </a>
   </header>
 
   {#if loadingSummary && !summary}
@@ -117,15 +137,15 @@
     <section class="panel notice">
       <p class="alert error" role="alert">{summaryError}</p>
       <div class="actions">
-        <button type="button" class="btn primary" onclick={() => void loadSummary()}>
+        <button
+          type="button"
+          class="btn primary"
+          onclick={() => void loadSummary()}
+        >
           Повторить
         </button>
+        <a class="btn" href={resolve('/finance')}>Все сборы</a>
       </div>
-    </section>
-  {:else if summary && !summary.available}
-    <section class="panel notice">
-      <h2>Финансы не настроены</h2>
-      <p>Ручное добавление оплаты недоступно, пока не задан взнос гостя.</p>
     </section>
   {:else if summary}
     {#if createdPayment}
@@ -137,7 +157,14 @@
             · {formatMoney(createdPayment.amount_minor, createdPayment.currency)}
           </p>
           <div class="actions">
-            <a class="btn primary" href={resolve('/finance')}>К финансам</a>
+            <a
+              class="btn primary"
+              href={resolve('/finance/[id]', {
+                id: String(collectionId),
+              })}
+            >
+              К сбору
+            </a>
             <button type="button" class="btn" onclick={reset}>
               Добавить ещё
             </button>
@@ -149,7 +176,14 @@
         <h2>Пользователь уже оплатил</h2>
         <p>Повторная оплата не создана.</p>
         <div class="actions">
-          <a class="btn primary" href={resolve('/finance')}>К финансам</a>
+          <a
+            class="btn primary"
+            href={resolve('/finance/[id]', {
+              id: String(collectionId),
+            })}
+          >
+            К сбору
+          </a>
           <button type="button" class="btn" onclick={reset}>
             Найти другого
           </button>
@@ -185,7 +219,8 @@
             </div>
             <p class="field-hint">
               Взнос: {formatMoney(summary.fee_amount_minor, summary.currency)}
-              (±{summary.tolerance_percent}%).
+              (±{summary.tolerance_percent}%). Искать можно только среди
+              участников сбора.
             </p>
           </div>
           {#if error}
@@ -198,6 +233,11 @@
         <p class="alert warn">
           Пользователь не найден. Проверьте имя, username или ID и попробуйте
           снова.
+        </p>
+      {:else if lookupResult?.status === 'not_participant'}
+        <p class="alert warn">
+          Пользователь не участвует в сборе. Добавьте его в участники или
+          измените запрос.
         </p>
       {:else if lookupResult?.status === 'already_paid'}
         <p class="alert warn">Этот пользователь уже оплатил.</p>

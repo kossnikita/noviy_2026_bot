@@ -1,5 +1,6 @@
 import { apiRequest, queryString, type RequestOptions } from './client';
 import type {
+  UserCollection,
   UserCreateInput,
   UserPage,
   UserPatch,
@@ -48,4 +49,27 @@ export function updateUser(
     method: 'PATCH',
     body: patch,
   });
+}
+
+export function fetchUserCollections(
+  userId: number,
+  options: RequestOptions = {},
+): Promise<UserCollection[]> {
+  return apiRequest<UserCollection[]>(`/users/${userId}/collections`, options);
+}
+
+export function setUserCollectionParticipation(
+  userId: number,
+  collectionId: number,
+  participates: boolean,
+  options: RequestOptions = {},
+): Promise<UserCollection> {
+  return apiRequest<UserCollection>(
+    `/users/${userId}/collections/${collectionId}`,
+    {
+      ...options,
+      method: 'PUT',
+      body: { participates },
+    },
+  );
 }

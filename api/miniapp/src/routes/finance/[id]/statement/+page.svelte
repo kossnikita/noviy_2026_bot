@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
     analyzeStatement,
@@ -23,6 +24,7 @@
   import { toast } from '#lib/toast.svelte.ts';
 
   const MAX_PDF_BYTES = 20 * 1024 * 1024;
+  const collectionId = $derived(Number(page.params.id));
 
   let fileInput: HTMLInputElement | undefined = $state();
   let selectedFile = $state<File | null>(null);
@@ -93,10 +95,14 @@
     if (!selectedFile || uploading) {
       return;
     }
+    if (!Number.isInteger(collectionId) || collectionId <= 0) {
+      uploadError = 'Сбор не найден.';
+      return;
+    }
     uploading = true;
     uploadError = null;
     try {
-      const result = await analyzeStatement(selectedFile);
+      const result = await analyzeStatement(collectionId, selectedFile);
       analysis = result;
       const initial: Record<number, StatementRowState> = {};
       for (const row of result.rows) {
@@ -147,7 +153,7 @@
     }
     rowStates[row.row_index] = { status: 'confirming' };
     try {
-      const result = await confirmStatementPayment({
+      const result = await confirmStatementPayment(collectionId, {
         user_id: row.candidate.user_id,
         amount_minor: row.amount_minor,
         currency: row.currency,
@@ -206,6 +212,12 @@
         </p>
       {/if}
     </div>
+    <a
+      class="btn small"
+      href={resolve('/finance/[id]', { id: String(collectionId) })}
+    >
+      К сбору
+    </a>
   </header>
 
   {#if !analysis}
@@ -292,7 +304,14 @@
           Подтверждено оплат: {createdCount}. Пропущено строк: {skippedByAdminCount + skippedRows.length}.
         </p>
         <div class="actions">
-          <a class="btn primary" href={resolve('/finance')}>К финансам</a>
+          <a
+            class="btn primary"
+            href={resolve('/finance/[id]', {
+              id: String(collectionId),
+            })}
+          >
+            К сбору
+          </a>
           <button type="button" class="btn" onclick={resetStatement}>
             Загрузить ещё
           </button>

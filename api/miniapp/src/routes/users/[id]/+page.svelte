@@ -2,14 +2,22 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { fetchUser, updateUser, type UserPatch, type UserRecord } from '#lib/api/index.ts';
+  import {
+    fetchUser,
+    fetchUserCollections,
+    setUserCollectionParticipation,
+    updateUser,
+    type UserCollection,
+    type UserPatch,
+    type UserRecord,
+  } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import SkeletonDetails from '#lib/components/SkeletonDetails.svelte';
   import SkeletonField from '#lib/components/SkeletonField.svelte';
   import SkeletonRegion from '#lib/components/SkeletonRegion.svelte';
   import Toggle from '#lib/components/Toggle.svelte';
-  import { formatDateTime, userDisplayName } from '#lib/format.ts';
+  import { formatDateTime, formatMoney, userDisplayName } from '#lib/format.ts';
   import { session } from '#lib/session.svelte.ts';
   import { toast } from '#lib/toast.svelte.ts';
 
@@ -26,6 +34,10 @@
   let isAdmin = $state(false);
   let isBlacklisted = $state(false);
   let confirmBanOpen = $state(false);
+  let collections = $state<UserCollection[]>([]);
+  let collectionsLoading = $state(true);
+  let collectionsError = $state<string | null>(null);
+  let collectionSavingId = $state<number | null>(null);
 
   const isSelf = $derived(session.user?.id === userId);
 
@@ -115,8 +127,58 @@
     }
   }
 
+  async function loadCollections(): Promise<void> {
+    collectionsLoading = true;
+    collectionsError = null;
+    try {
+      collections = await fetchUserCollections(userId);
+    } catch (error) {
+      collectionsError = session.errorMessage(error);
+    } finally {
+      collectionsLoading = false;
+    }
+  }
+
+  async function toggleCollection(
+    collection: UserCollection,
+    participates: boolean,
+  ): Promise<void> {
+    if (collectionSavingId !== null) {
+      return;
+    }
+    collectionSavingId = collection.id;
+    collectionsError = null;
+    try {
+      const updated = await setUserCollectionParticipation(
+        userId,
+        collection.id,
+        participates,
+      );
+      collections = collections.map((item) =>
+        item.id === updated.id
+          ? { ...item, participates: updated.participates }
+          : item,
+      );
+      toast.show(
+        updated.participates
+          ? `Добавлен в сбор «${updated.title}»`
+          : `Исключён из сбора «${updated.title}»`,
+      );
+    } catch (error) {
+      collectionsError = session.errorMessage(error);
+    } finally {
+      collectionSavingId = null;
+    }
+  }
+
   onMount(() => {
-    void load();
+    void load().then(() => {
+      if (loadError) {
+        collectionsLoading = false;
+      } else {
+        void loadCollections();
+      }
+    });
   });
 </script>
 
@@ -311,6 +373,50 @@
           </button>
         </div>
       </form>
+    </section>
+
+    <section aria-labelledby="user-collections-label">
+      <h2 class="group-label" id="user-collections-label">Сборы</h2>
+      {#if collectionsError}
+        <p class="alert error" role="alert">{collectionsError}</p>
+      {/if}
+      <div class="panel">
+        {#if collectionsLoading}
+          <div class="panel-padded">
+            <Skeleton width="56%" height={14} />
+          </div>
+        {:else if collections.length === 0}
+          <div class="panel-padded">
+            <p class="subtitle">Сборов пока нет.</p>
+          </div>
+        {:else}
+          <ul class="panel-list">
+            {#each collections as collection (collection.id)}
+              <li>
+                <div class="flag-row">
+                  <span class="flag-text">
+                    <span class="flag-title">{collection.title}</span>
+                    <span class="flag-desc">
+                      {formatMoney(collection.fee_amount_minor, collection.currency)}
+                      (±{collection.tolerance_percent}%)
+                    </span>
+                  </span>
+                  <Toggle
+                    checked={collection.participates}
+                    busy={collectionSavingId === collection.id}
+                    disabled={
+                      collectionSavingId !== null &&
+                      collectionSavingId !== collection.id
+                    }
+                    label={`Участие в сборе ${collection.title}`}
+                    onChange={(next) => void toggleCollection(collection, next)}
+                  />
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     </section>
 
     <ConfirmDialog

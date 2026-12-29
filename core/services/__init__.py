@@ -6,10 +6,14 @@ from core.services.blacklist import BlacklistService
 from core.services.chats import ChatService
 from core.services.guest_payments import (
     AttachSecondUserResult,
+    CollectionParticipantView,
+    CollectionService,
+    CollectionStats,
     GuestPaymentRecordResult,
     GuestPaymentService,
     GuestPaymentSummary,
     GuestPaymentsWorkflowService,
+    UserCollectionState,
 )
 from core.services.outbox import (
     DeliveryJobData,
@@ -70,6 +74,10 @@ __all__ = [
     "TrackSettings",
     "TrackSettingsPatch",
     "ChatService",
+    "CollectionParticipantView",
+    "CollectionService",
+    "CollectionStats",
+    "UserCollectionState",
     "GuestPaymentService",
     "GuestPaymentRecordResult",
     "GuestPaymentsWorkflowService",

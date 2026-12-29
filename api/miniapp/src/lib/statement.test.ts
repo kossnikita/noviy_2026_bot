@@ -28,6 +28,7 @@ const row: StatementRow = {
 function payment(overrides: Partial<Payment> = {}): Payment {
   return {
     id: 99,
+    collection_id: 1,
     user_id: 7,
     second_user_id: null,
     first_user: null,
@@ -84,5 +85,8 @@ describe('statement row state', () => {
     expect(
       outcomeReason({ ...row, status: 'wrong_amount', reason: 'сумма не подходит' }),
     ).toBe('сумма не подходит');
+    expect(
+      outcomeReason({ ...row, status: 'not_participant', reason: null }),
+    ).toBe('Не участник сбора');
   });
 });

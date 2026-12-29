@@ -7,13 +7,16 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from api.deps import ServicesDep
 from api.miniapp_api.common import require_admin
 from api.schemas import (
+    MiniAppUserCollectionOut,
+    MiniAppUserCollectionUpdate,
     MiniAppUserCreate,
     MiniAppUserPage,
     MiniAppUserPatch,
     UserOut,
 )
-from core.services import ServiceError
+from core.services import ServiceError, UserCollectionState
 from core.services.common import normalize_username
+from core.services.guest_payments.fee import format_decimal_plain
 
 logger = logging.getLogger("api.miniapp")
 router = APIRouter()
@@ -99,6 +102,70 @@ def get_user(
     if user is None:
         raise _user_not_found()
     return UserOut.model_validate(user)
+
+
+def _user_collection_out(
+    services: ServicesDep, state: UserCollectionState
+) -> MiniAppUserCollectionOut:
+    collection = state.collection
+    fee = services.collections.fee_config_for(collection)
+    return MiniAppUserCollectionOut(
+        id=int(collection.id),
+        title=collection.title,
+        fee_amount_minor=int(collection.fee_amount_minor),
+        fee_amount=format_decimal_plain(fee.amount),
+        currency=collection.currency,
+        tolerance_percent=format_decimal_plain(fee.tolerance_percent),
+        reminders_enabled=bool(collection.reminders_enabled),
+        participates=state.participates,
+    )
+
+
+@router.get(
+    "/users/{user_id}/collections",
+    response_model=list[MiniAppUserCollectionOut],
+)
+def list_user_collections(
+    user_id: int, request: Request, services: ServicesDep
+) -> list[MiniAppUserCollectionOut]:
+    require_admin(request)
+    states = services.collections.list_for_user(user_id)
+    return [_user_collection_out(services, state) for state in states]
+
+
+@router.put(
+    "/users/{user_id}/collections/{collection_id}",
+    response_model=MiniAppUserCollectionOut,
+)
+def set_user_collection(
+    user_id: int,
+    collection_id: int,
+    payload: MiniAppUserCollectionUpdate,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppUserCollectionOut:
+    actor = require_admin(request)
+    if services.users.get(user_id) is None:
+        raise _user_not_found()
+    participates = services.collections.set_participation(
+        user_id, collection_id, payload.participates
+    )
+    collection = services.collections.get_collection(collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="Сбор не найден")
+    logger.info(
+        "MiniApp user collection updated actor_id=%s user_id=%s collection_id=%s participates=%s",
+        actor.id,
+        user_id,
+        collection_id,
+        participates,
+    )
+    return _user_collection_out(
+        services,
+        UserCollectionState(
+            collection=collection, participates=participates
+        ),
+    )
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)

@@ -8,8 +8,15 @@ from sqlalchemy.orm import Session
 
 from core.db import Db
 from core.errors import ServiceError
-from core.models import GuestPayment, GuestPaymentUiMessage, User
+from core.models import (
+    CollectionParticipant,
+    GuestPayment,
+    GuestPaymentUiMessage,
+    PaymentCollection,
+    User,
+)
 from core.services.common import utcnow
+from core.services.guest_payments.collections import collection_user_key
 
 MAX_UI_DELETE_ATTEMPTS = 3
 
@@ -54,6 +61,10 @@ class GuestPaymentSummary:
         return dict(self.totals_minor)
 
     @property
+    def total_minor(self) -> int:
+        return sum(int(value) for value in self.totals_minor.values())
+
+    @property
     def unique_payers_count(self) -> int:
         return self.unique_payers
 
@@ -65,16 +76,15 @@ class GuestPaymentSummary:
         return getattr(self, key)
 
 
-def _user_key(user_id: int) -> str:
-    return f"guest_payment:user:{int(user_id)}"
-
-
 def _ui_key(chat_id: int, message_id: int) -> str:
     return f"guest_payment:ui:{int(chat_id)}:{int(message_id)}"
 
 
-def _active_payments_subquery():
-    return select(GuestPayment).where(GuestPayment.cancelled_at.is_(None))
+def _active_payments_subquery(collection_id: int):
+    return select(GuestPayment).where(
+        GuestPayment.collection_id == int(collection_id),
+        GuestPayment.cancelled_at.is_(None),
+    )
 
 
 class GuestPaymentService:
@@ -86,6 +96,7 @@ class GuestPaymentService:
     # ------------------------------------------------------------------
     def record_payment(
         self,
+        collection_id: int,
         user_id: int,
         amount_minor: int,
         currency: str,
@@ -94,6 +105,7 @@ class GuestPaymentService:
         payer_details: Optional[str] = None,
         created_by: Optional[int] = None,
     ) -> GuestPaymentRecordResult:
+        cid = int(collection_id)
         uid = int(user_id)
         amount = int(amount_minor)
         cur = str(currency or "").strip().upper()
@@ -109,9 +121,14 @@ class GuestPaymentService:
             raise ServiceError(400, "Unknown payment source")
 
         def _impl(s: Session) -> GuestPaymentRecordResult:
+            if s.get(PaymentCollection, cid) is None:
+                raise ServiceError(404, "Сбор не найден")
+            if s.get(CollectionParticipant, (cid, uid)) is None:
+                raise ServiceError(409, "Пользователь не участвует в сборе")
             existing = s.scalar(
                 select(GuestPayment)
                 .where(
+                    GuestPayment.collection_id == cid,
                     GuestPayment.cancelled_at.is_(None),
                     or_(
                         GuestPayment.user_id == uid,
@@ -124,6 +141,7 @@ class GuestPaymentService:
             if existing is not None:
                 return GuestPaymentRecordResult("already_paid", existing)
             row = GuestPayment(
+                collection_id=cid,
                 user_id=uid,
                 second_user_id=None,
                 amount_minor=amount,
@@ -141,7 +159,9 @@ class GuestPaymentService:
             return GuestPaymentRecordResult("created", row)
 
         return self.db.run_tx(
-            _impl, keys=(_user_key(uid),), retries=4
+            _impl,
+            keys=(collection_user_key(cid, uid),),
+            retries=4,
         )
 
     def attach_second_user(
@@ -154,12 +174,16 @@ class GuestPaymentService:
             payment = s.get(GuestPayment, pid)
             if payment is None:
                 return AttachSecondUserResult("not_found")
+            cid = int(payment.collection_id)
             first_id = int(payment.user_id)
             old_second = payment.second_user_id
 
-        keys = [_user_key(first_id), _user_key(uid)]
+        keys = [
+            collection_user_key(cid, first_id),
+            collection_user_key(cid, uid),
+        ]
         if old_second is not None:
-            keys.append(_user_key(int(old_second)))
+            keys.append(collection_user_key(cid, int(old_second)))
 
         def _impl(s: Session) -> AttachSecondUserResult:
             payment = s.get(GuestPayment, pid)
@@ -171,6 +195,11 @@ class GuestPaymentService:
                 return AttachSecondUserResult("same_as_first", payment)
             if int(payment.guests_covered) != 2:
                 return AttachSecondUserResult("not_group", payment)
+            if (
+                s.get(CollectionParticipant, (int(payment.collection_id), uid))
+                is None
+            ):
+                return AttachSecondUserResult("not_participant", payment)
             if payment.second_user_id is not None:
                 if int(payment.second_user_id) == uid:
                     return AttachSecondUserResult(
@@ -182,6 +211,8 @@ class GuestPaymentService:
                 select(GuestPayment)
                 .where(
                     GuestPayment.id != pid,
+                    GuestPayment.collection_id
+                    == int(payment.collection_id),
                     GuestPayment.cancelled_at.is_(None),
                     or_(
                         GuestPayment.user_id == uid,
@@ -207,12 +238,13 @@ class GuestPaymentService:
             payment = s.get(GuestPayment, pid)
             if payment is None or payment.cancelled_at is not None:
                 return None
+            cid = int(payment.collection_id)
             first_id = int(payment.user_id)
             second_id = payment.second_user_id
 
-        keys = [_user_key(first_id)]
+        keys = [collection_user_key(cid, first_id)]
         if second_id is not None:
-            keys.append(_user_key(int(second_id)))
+            keys.append(collection_user_key(cid, int(second_id)))
 
         def _impl(s: Session) -> Optional[GuestPayment]:
             payment = s.get(GuestPayment, pid)
@@ -225,12 +257,16 @@ class GuestPaymentService:
 
         return self.db.run_tx(_impl, keys=tuple(keys), retries=4)
 
-    def get_active_for_user(self, user_id: int) -> Optional[GuestPayment]:
+    def get_active_for_user(
+        self, collection_id: int, user_id: int
+    ) -> Optional[GuestPayment]:
+        cid = int(collection_id)
         uid = int(user_id)
         with self.db.session() as s:
             return s.scalar(
                 select(GuestPayment)
                 .where(
+                    GuestPayment.collection_id == cid,
                     GuestPayment.cancelled_at.is_(None),
                     or_(
                         GuestPayment.user_id == uid,
@@ -241,20 +277,23 @@ class GuestPaymentService:
                 .limit(1)
             )
 
-    def has_paid(self, user_id: int) -> bool:
-        return self.get_active_for_user(user_id) is not None
+    def has_paid(self, collection_id: int, user_id: int) -> bool:
+        return self.get_active_for_user(collection_id, user_id) is not None
 
     def get_payment(self, payment_id: int) -> Optional[GuestPayment]:
         with self.db.session() as s:
             return s.get(GuestPayment, int(payment_id))
 
     def list_active_payments(
-        self, limit: int = 10, offset: int = 0
+        self, collection_id: int, limit: int = 10, offset: int = 0
     ) -> list[GuestPayment]:
         with self.db.session() as s:
             stmt = (
                 select(GuestPayment)
-                .where(GuestPayment.cancelled_at.is_(None))
+                .where(
+                    GuestPayment.collection_id == int(collection_id),
+                    GuestPayment.cancelled_at.is_(None),
+                )
                 .order_by(
                     GuestPayment.created_at.desc(), GuestPayment.id.desc()
                 )
@@ -263,18 +302,23 @@ class GuestPaymentService:
             )
             return list(s.scalars(stmt))
 
-    def count_active_payments(self) -> int:
+    def count_active_payments(self, collection_id: int) -> int:
         with self.db.session() as s:
             stmt = (
                 select(func.count())
                 .select_from(GuestPayment)
-                .where(GuestPayment.cancelled_at.is_(None))
+                .where(
+                    GuestPayment.collection_id == int(collection_id),
+                    GuestPayment.cancelled_at.is_(None),
+                )
             )
             return int(s.scalar(stmt) or 0)
 
-    def summary(self) -> GuestPaymentSummary:
+    def summary(self, collection_id: int) -> GuestPaymentSummary:
         with self.db.session() as s:
-            payments = list(s.scalars(_active_payments_subquery()))
+            payments = list(
+                s.scalars(_active_payments_subquery(collection_id))
+            )
         payers: set[int] = set()
         totals: dict[str, int] = {}
         anonymous_halves = 0
@@ -299,59 +343,68 @@ class GuestPaymentService:
     # Lists for admin UI
     # ------------------------------------------------------------------
     @staticmethod
-    def _active_participant_ids_subquery():
+    def _active_participant_ids_subquery(collection_id: int):
+        cid = int(collection_id)
         first = select(GuestPayment.user_id.label("user_id")).where(
-            GuestPayment.cancelled_at.is_(None)
+            GuestPayment.collection_id == cid,
+            GuestPayment.cancelled_at.is_(None),
         )
         second = select(GuestPayment.second_user_id.label("user_id")).where(
+            GuestPayment.collection_id == cid,
             GuestPayment.cancelled_at.is_(None),
             GuestPayment.second_user_id.is_not(None),
         )
         return first.union(second)
 
     @classmethod
-    def _unpaid_filters(cls):
-        active_ids = cls._active_participant_ids_subquery()
+    def _unpaid_filters(cls, collection_id: int):
+        cid = int(collection_id)
+        participant_ids = select(CollectionParticipant.user_id).where(
+            CollectionParticipant.collection_id == cid
+        )
+        active_ids = cls._active_participant_ids_subquery(cid)
         return (
-            User.is_admin.is_(False),
+            User.id.in_(participant_ids),
             User.id.notin_(active_ids),
         )
 
-    def count_unpaid(self) -> int:
-        return self.count_unpaid_users()
+    def count_unpaid(self, collection_id: int) -> int:
+        return self.count_unpaid_users(collection_id)
 
     def list_unpaid(
-        self, limit: int = 10, offset: int = 0
+        self, collection_id: int, limit: int = 10, offset: int = 0
     ) -> list[User]:
-        return self.list_unpaid_users(limit=limit, offset=offset)
+        return self.list_unpaid_users(
+            collection_id, limit=limit, offset=offset
+        )
 
-    def count_unpaid_users(self) -> int:
+    def count_unpaid_users(self, collection_id: int) -> int:
         with self.db.session() as s:
             stmt = (
                 select(func.count())
                 .select_from(User)
-                .where(*self._unpaid_filters())
+                .where(*self._unpaid_filters(collection_id))
             )
             return int(s.scalar(stmt) or 0)
 
     def list_unpaid_users(
-        self, limit: int = 10, offset: int = 0
+        self, collection_id: int, limit: int = 10, offset: int = 0
     ) -> list[User]:
         with self.db.session() as s:
             stmt = (
                 select(User)
-                .where(*self._unpaid_filters())
+                .where(*self._unpaid_filters(collection_id))
                 .order_by(User.id)
                 .limit(int(limit))
                 .offset(int(offset))
             )
             return list(s.scalars(stmt))
 
-    def list_all_unpaid_users(self) -> list[User]:
+    def list_all_unpaid_users(self, collection_id: int) -> list[User]:
         with self.db.session() as s:
             stmt = (
                 select(User)
-                .where(*self._unpaid_filters())
+                .where(*self._unpaid_filters(collection_id))
                 .order_by(User.id)
             )
             return list(s.scalars(stmt))

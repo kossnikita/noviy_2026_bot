@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import {
-    fetchFinanceSummary,
+    fetchCollectionSummary,
     fetchUnpaid,
     payUnpaidUser,
-    type FinanceSummary,
+    type CollectionSummary,
     type UserRecord,
   } from '#lib/api/index.ts';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -22,13 +23,14 @@
   import { toast } from '#lib/toast.svelte.ts';
 
   const PAGE_SIZE = 30;
+  const collectionId = $derived(Number(page.params.id));
 
   let items = $state<UserRecord[]>([]);
   let total = $state(0);
-  let page = $state(0);
+  let pageNumber = $state(0);
   let loading = $state(true);
   let error = $state<string | null>(null);
-  let summary = $state<FinanceSummary | null>(null);
+  let summary = $state<CollectionSummary | null>(null);
   let selectedUser = $state<UserRecord | null>(null);
   let paying = $state(false);
   let actionError = $state<string | null>(null);
@@ -59,17 +61,26 @@
   }
 
   async function load(targetPage: number): Promise<void> {
+    if (!Number.isInteger(collectionId) || collectionId <= 0) {
+      error = 'Сбор не найден.';
+      loading = false;
+      return;
+    }
     loading = true;
     error = null;
     try {
-      const [data, finance] = await Promise.all([
-        fetchUnpaid(PAGE_SIZE, targetPage * PAGE_SIZE),
-        fetchFinanceSummary(),
+      const [data, details] = await Promise.all([
+        fetchUnpaid(
+          collectionId,
+          PAGE_SIZE,
+          targetPage * PAGE_SIZE,
+        ),
+        fetchCollectionSummary(collectionId),
       ]);
       items = data.items;
       total = data.total;
-      page = targetPage;
-      summary = finance;
+      pageNumber = targetPage;
+      summary = details;
     } catch (err) {
       error = session.errorMessage(err);
     } finally {
@@ -78,9 +89,7 @@
   }
 
   function openConfirm(user: UserRecord): void {
-    if (!summary?.available || paying) {
-      actionError =
-        'Сначала настройте сумму взноса в настройках финансов.';
+    if (!summary || paying) {
       return;
     }
     actionError = null;
@@ -95,14 +104,14 @@
     paying = true;
     actionError = null;
     try {
-      const result = await payUnpaidUser(target.id);
+      const result = await payUnpaidUser(collectionId, target.id);
       selectedUser = null;
       toast.show(
         result.status === 'already_paid'
           ? 'Пользователь уже оплатил'
           : 'Оплата зачислена',
       );
-      const currentPage = page;
+      const currentPage = pageNumber;
       await load(currentPage);
       if (items.length === 0 && currentPage > 0) {
         await load(currentPage - 1);
@@ -134,19 +143,19 @@
         </p>
       {:else}
         <p class="subtitle">
-          {total} {pluralize(total, ['гость', 'гостя', 'гостей'])} · нажмите,
-          чтобы засчитать оплату
+          {summary?.title ? `${summary.title} · ` : ''}{total}
+          {pluralize(total, ['участник', 'участника', 'участников'])} ·
+          нажмите, чтобы засчитать оплату
         </p>
       {/if}
     </div>
+    <a
+      class="btn small"
+      href={resolve('/finance/[id]', { id: String(collectionId) })}
+    >
+      К сбору
+    </a>
   </header>
-
-  {#if summary && !summary.available}
-    <p class="alert warn">
-      Взнос не настроен — зачисление недоступно.
-      <a href={resolve('/finance/settings')}>Настроить взнос</a>
-    </p>
-  {/if}
 
   {#if actionError}
     <p class="alert error" role="alert">{actionError}</p>
@@ -160,7 +169,11 @@
     {:else if error && items.length === 0}
       <div class="panel-padded stack-tight">
         <p class="alert error" role="alert">{error}</p>
-        <button type="button" class="btn" onclick={() => void load(page)}>
+        <button
+          type="button"
+          class="btn"
+          onclick={() => void load(pageNumber)}
+        >
           Повторить
         </button>
       </div>
@@ -180,7 +193,7 @@
             <button
               type="button"
               class="row-link row-button"
-              disabled={paying || !summary?.available}
+              disabled={paying || !summary}
               onclick={() => openConfirm(user)}
             >
               <span>
@@ -188,7 +201,7 @@
                 <span class="row-meta">{metaFor(user)}</span>
               </span>
               <span class="row-side">
-                {#if summary?.available}
+                {#if summary}
                   <span class="amount">
                     {formatMoney(summary.fee_amount_minor, summary.currency)}
                   </span>
@@ -200,7 +213,7 @@
       </ul>
       <Pager
         {total}
-        {page}
+        page={pageNumber}
         pageSize={PAGE_SIZE}
         {loading}
         onPage={(next) => void load(next)}

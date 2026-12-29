@@ -8,18 +8,22 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from api.deps import ServicesDep
 from api.miniapp_api.common import (
     candidate_out,
-    finance_settings_out,
-    finance_summary,
+    collection_out,
     payment_out,
     payment_view_out,
     require_admin,
-    require_fee_config,
+    require_collection_fee,
 )
 from api.schemas import (
     MiniAppCandidateLookupOut,
-    MiniAppFinanceSettingsOut,
-    MiniAppFinanceSettingsPatch,
-    MiniAppFinanceSummaryOut,
+    MiniAppCollectionCopyOut,
+    MiniAppCollectionCreate,
+    MiniAppCollectionOut,
+    MiniAppCollectionParticipantCreate,
+    MiniAppCollectionParticipantOut,
+    MiniAppCollectionParticipantPage,
+    MiniAppCollectionPatch,
+    MiniAppCollectionSummaryOut,
     MiniAppLookupRequest,
     MiniAppManualPaymentRequest,
     MiniAppPaymentActionOut,
@@ -33,7 +37,11 @@ from api.schemas import (
     UserOut,
 )
 from core.context import Services
-from core.services.guest_payments.fee import FeeConfig, FeeConfigError
+from core.services import CollectionParticipantView
+from core.services.guest_payments.fee import (
+    FeeConfig,
+    format_decimal_plain,
+)
 from core.services.guest_payments.statement import (
     MAX_PDF_BYTES,
     has_pdf_magic,
@@ -52,6 +60,7 @@ def _lookup_out(lookup: CandidateLookup) -> MiniAppCandidateLookupOut:
     return MiniAppCandidateLookupOut(
         status=lookup.status,
         candidate=candidate_out(lookup.candidate),
+        reason=lookup.reason,
     )
 
 
@@ -74,10 +83,7 @@ def _active_view_or_404(
     services: Services, payment_id: int
 ) -> PaidPaymentView:
     view = services.guest_payments_workflow.get_paid_payment(payment_id)
-    if (
-        view is None
-        or view.payment.cancelled_at is not None
-    ):
+    if view is None or view.payment.cancelled_at is not None:
         raise HTTPException(status_code=404, detail="Оплата не найдена")
     return view
 
@@ -94,6 +100,22 @@ def _require_second_slot(view: PaidPaymentView) -> None:
         raise HTTPException(
             status_code=409, detail="Второй участник уже указан"
         )
+
+
+def _require_collection_or_404(
+    services: Services, collection_id: int
+) -> None:
+    if services.collections.get_collection(collection_id) is None:
+        raise HTTPException(status_code=404, detail="Сбор не найден")
+
+
+def _participant_out(
+    view: CollectionParticipantView,
+) -> MiniAppCollectionParticipantOut:
+    user = UserOut.model_validate(view.user)
+    return MiniAppCollectionParticipantOut(
+        **user.model_dump(), paid=view.paid
+    )
 
 
 def _statement_rows(
@@ -142,93 +164,287 @@ def _statement_rows(
     return rows
 
 
-@router.get("", response_model=MiniAppFinanceSummaryOut)
-def get_finance_summary(
+# ----------------------------------------------------------------------
+# Collections
+# ----------------------------------------------------------------------
+@router.get("/collections", response_model=list[MiniAppCollectionOut])
+def list_collections(
     request: Request, services: ServicesDep
-) -> MiniAppFinanceSummaryOut:
+) -> list[MiniAppCollectionOut]:
     require_admin(request)
-    return finance_summary(services)
-
-
-def _finance_settings_error(exc: FeeConfigError) -> HTTPException:
-    text = str(exc)
-    if "TOLERANCE" in text:
-        detail = "Отклонение должно быть числом от 0 до 49,99%."
-    elif "CURRENCY" in text:
-        detail = "Валюта взноса настроена неверно."
-    elif (
-        "AMOUNT" in text
-        or "Amount" in text
-        or "decimal" in text.lower()
-        or "separator" in text.lower()
-        or "digits" in text.lower()
-    ):
-        detail = "Сумма взноса должна быть положительным числом."
-    else:
-        detail = "Проверьте сумму взноса и отклонение."
-    return HTTPException(status_code=422, detail=detail)
-
-
-@router.get("/settings", response_model=MiniAppFinanceSettingsOut)
-def get_finance_settings(
-    request: Request, services: ServicesDep
-) -> MiniAppFinanceSettingsOut:
-    require_admin(request)
-    return finance_settings_out(services)
-
-
-@router.put("/settings", response_model=MiniAppFinanceSettingsOut)
-def update_finance_settings(
-    payload: MiniAppFinanceSettingsPatch,
-    request: Request,
-    services: ServicesDep,
-) -> MiniAppFinanceSettingsOut:
-    actor = require_admin(request)
-    try:
-        fee = services.settings.set_guest_fee_settings(
-            payload.fee_amount, payload.tolerance_percent
-        )
-    except FeeConfigError as exc:
-        raise _finance_settings_error(exc) from exc
-    logger.info(
-        "MiniApp finance settings updated actor_id=%s fee_amount_minor=%s currency=%s tolerance=%s",
-        actor.id,
-        fee.amount_minor,
-        fee.currency_code,
-        fee.tolerance_percent,
-    )
-    return finance_settings_out(services)
+    return [
+        collection_out(services, stats)
+        for stats in services.collections.list_collections()
+    ]
 
 
 @router.post(
-    "/manual/lookup", response_model=MiniAppCandidateLookupOut
+    "/collections",
+    response_model=MiniAppCollectionOut,
+    status_code=201,
+)
+def create_collection(
+    payload: MiniAppCollectionCreate,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionOut:
+    actor = require_admin(request)
+    collection = services.collections.create_collection(
+        title=payload.title,
+        fee_amount=payload.fee_amount,
+        currency=payload.currency,
+        tolerance_percent=payload.tolerance_percent,
+        reminders_enabled=payload.reminders_enabled,
+        created_by=int(actor.id),
+    )
+    stats = services.collections.collection_stats(int(collection.id))
+    logger.info(
+        "MiniApp collection created actor_id=%s collection_id=%s",
+        actor.id,
+        collection.id,
+    )
+    return collection_out(services, stats)
+
+
+@router.get(
+    "/collections/{collection_id}",
+    response_model=MiniAppCollectionOut,
+)
+def get_collection(
+    collection_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionOut:
+    require_admin(request)
+    stats = services.collections.collection_stats(collection_id)
+    return collection_out(services, stats)
+
+
+@router.patch(
+    "/collections/{collection_id}",
+    response_model=MiniAppCollectionOut,
+)
+def update_collection(
+    collection_id: int,
+    payload: MiniAppCollectionPatch,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionOut:
+    actor = require_admin(request)
+    fields = set(payload.model_fields_set)
+    if not fields:
+        raise HTTPException(
+            status_code=422, detail="Нет изменений для сохранения"
+        )
+    if "title" in fields and payload.title is None:
+        raise HTTPException(status_code=422, detail="Укажите название сбора")
+    if "fee_amount" in fields and payload.fee_amount is None:
+        raise HTTPException(status_code=422, detail="Укажите сумму взноса")
+    if "tolerance_percent" in fields and payload.tolerance_percent is None:
+        raise HTTPException(
+            status_code=422, detail="Укажите допустимое отклонение"
+        )
+    if "reminders_enabled" in fields and payload.reminders_enabled is None:
+        raise HTTPException(
+            status_code=422, detail="Некорректное значение напоминаний"
+        )
+    updates: dict = {}
+    for field in (
+        "title",
+        "fee_amount",
+        "tolerance_percent",
+        "reminders_enabled",
+    ):
+        if field in fields:
+            updates[field] = getattr(payload, field)
+    collection = services.collections.update_collection(
+        collection_id, **updates
+    )
+    stats = services.collections.collection_stats(int(collection.id))
+    logger.info(
+        "MiniApp collection updated actor_id=%s collection_id=%s fields=%s",
+        actor.id,
+        collection_id,
+        sorted(fields),
+    )
+    return collection_out(services, stats)
+
+
+# ----------------------------------------------------------------------
+# Collection participants
+# ----------------------------------------------------------------------
+@router.get(
+    "/collections/{collection_id}/participants",
+    response_model=MiniAppCollectionParticipantPage,
+)
+def list_collection_participants(
+    collection_id: int,
+    request: Request,
+    services: ServicesDep,
+    q: str = Query("", max_length=200),
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> MiniAppCollectionParticipantPage:
+    require_admin(request)
+    views, total = services.collections.search_participants(
+        collection_id, query=q, limit=limit, offset=offset
+    )
+    return MiniAppCollectionParticipantPage(
+        items=[_participant_out(view) for view in views],
+        total=total,
+    )
+
+
+@router.post(
+    "/collections/{collection_id}/participants",
+    response_model=MiniAppCollectionOut,
+)
+def add_collection_participant(
+    collection_id: int,
+    payload: MiniAppCollectionParticipantCreate,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionOut:
+    actor = require_admin(request)
+    added = services.collections.add_participant(
+        collection_id, payload.user_id
+    )
+    stats = services.collections.collection_stats(collection_id)
+    logger.info(
+        "MiniApp collection participant added actor_id=%s collection_id=%s user_id=%s added=%s",
+        actor.id,
+        collection_id,
+        payload.user_id,
+        added,
+    )
+    return collection_out(services, stats)
+
+
+@router.delete(
+    "/collections/{collection_id}/participants/{user_id}",
+    status_code=204,
+)
+def remove_collection_participant(
+    collection_id: int,
+    user_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> None:
+    actor = require_admin(request)
+    removed = services.collections.remove_participant(
+        collection_id, user_id
+    )
+    logger.info(
+        "MiniApp collection participant removed actor_id=%s collection_id=%s user_id=%s removed=%s",
+        actor.id,
+        collection_id,
+        user_id,
+        removed,
+    )
+    return None
+
+
+@router.post(
+    "/collections/{collection_id}/participants/copy-from/{source_collection_id}",
+    response_model=MiniAppCollectionCopyOut,
+)
+def copy_collection_participants(
+    collection_id: int,
+    source_collection_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionCopyOut:
+    actor = require_admin(request)
+    added = services.collections.copy_participants(
+        collection_id, source_collection_id
+    )
+    logger.info(
+        "MiniApp collection participants copied actor_id=%s collection_id=%s source_id=%s added=%s",
+        actor.id,
+        collection_id,
+        source_collection_id,
+        added,
+    )
+    return MiniAppCollectionCopyOut(added=added)
+
+
+# ----------------------------------------------------------------------
+# Scoped finance
+# ----------------------------------------------------------------------
+@router.get(
+    "/collections/{collection_id}/summary",
+    response_model=MiniAppCollectionSummaryOut,
+)
+def get_collection_summary(
+    collection_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppCollectionSummaryOut:
+    require_admin(request)
+    stats = services.collections.collection_stats(collection_id)
+    collection = stats.collection
+    fee = services.collections.fee_config_for(collection)
+    summary = services.guest_payments.summary(collection_id)
+    return MiniAppCollectionSummaryOut(
+        id=int(collection.id),
+        title=collection.title,
+        fee_amount_minor=int(fee.amount_minor),
+        fee_amount=format_decimal_plain(fee.amount),
+        currency=fee.currency_code,
+        tolerance_percent=format_decimal_plain(fee.tolerance_percent),
+        reminders_enabled=bool(collection.reminders_enabled),
+        unique_payers=summary.unique_payers,
+        payments_count=summary.payments_count,
+        anonymous_halves=summary.anonymous_halves,
+        total_minor=summary.total_minor,
+        unpaid_count=stats.unpaid_count,
+        participants_count=stats.participants_count,
+        paid_count=stats.paid_count,
+    )
+
+
+@router.post(
+    "/collections/{collection_id}/manual/lookup",
+    response_model=MiniAppCandidateLookupOut,
 )
 def manual_lookup(
+    collection_id: int,
     payload: MiniAppLookupRequest,
     request: Request,
     services: ServicesDep,
 ) -> MiniAppCandidateLookupOut:
     require_admin(request)
-    require_fee_config(services)
+    require_collection_fee(services, collection_id)
     lookup = services.guest_payments_workflow.find_candidate(
-        payload.query
+        collection_id, payload.query
     )
     return _lookup_out(lookup)
 
 
-@router.post("/manual/payments", response_model=MiniAppPaymentActionOut)
+@router.post(
+    "/collections/{collection_id}/manual/payments",
+    response_model=MiniAppPaymentActionOut,
+)
 def manual_payment(
+    collection_id: int,
     payload: MiniAppManualPaymentRequest,
     request: Request,
     services: ServicesDep,
 ) -> MiniAppPaymentActionOut:
     actor = require_admin(request)
-    fee = require_fee_config(services)
-    lookup = services.guest_payments_workflow.find_candidate(payload.query)
-    if lookup.status == "not_found" or lookup.candidate is None:
+    fee = require_collection_fee(services, collection_id)
+    lookup = services.guest_payments_workflow.find_candidate(
+        collection_id, payload.query
+    )
+    if lookup.status in {"not_found", "not_participant"} or (
+        lookup.candidate is None
+    ):
         raise HTTPException(
             status_code=404,
-            detail="Пользователь не найден. Измените запрос и повторите поиск.",
+            detail=(
+                "Пользователь не найден среди участников сбора. "
+                "Измените запрос и повторите поиск."
+            ),
         )
     if lookup.candidate.user_id != payload.user_id:
         raise HTTPException(
@@ -237,7 +453,7 @@ def manual_payment(
         )
     if lookup.status == "already_paid":
         existing = services.guest_payments.get_active_for_user(
-            lookup.candidate.user_id
+            collection_id, lookup.candidate.user_id
         )
         return _action_out(
             services,
@@ -245,14 +461,16 @@ def manual_payment(
             int(existing.id) if existing is not None else None,
         )
     result = services.guest_payments_workflow.confirm_manual_payment(
+        collection_id,
         payload.query,
         lookup.candidate,
         fee,
         actor_id=int(actor.id),
     )
     logger.info(
-        "MiniApp manual payment actor_id=%s user_id=%s status=%s",
+        "MiniApp manual payment actor_id=%s collection_id=%s user_id=%s status=%s",
         actor.id,
+        collection_id,
         lookup.candidate.user_id,
         result.status,
     )
@@ -264,15 +482,17 @@ def manual_payment(
 
 
 @router.post(
-    "/statements/analyze", response_model=MiniAppStatementAnalysisOut
+    "/collections/{collection_id}/statements/analyze",
+    response_model=MiniAppStatementAnalysisOut,
 )
 async def analyze_statement(
+    collection_id: int,
     request: Request,
     services: ServicesDep,
     file: UploadFile = File(...),
 ) -> MiniAppStatementAnalysisOut:
     require_admin(request)
-    fee = require_fee_config(services)
+    fee = require_collection_fee(services, collection_id)
     metadata_error = validate_pdf_metadata(
         file.filename, file.content_type, file.size
     )
@@ -292,6 +512,7 @@ async def analyze_statement(
     try:
         session = await asyncio.to_thread(
             services.guest_payments_workflow.prepare_statement_pdf,
+            collection_id,
             data,
             fee,
         )
@@ -310,29 +531,31 @@ async def analyze_statement(
 
 
 @router.post(
-    "/statements/confirm", response_model=MiniAppPaymentActionOut
+    "/collections/{collection_id}/statements/confirm",
+    response_model=MiniAppPaymentActionOut,
 )
 def confirm_statement_row(
+    collection_id: int,
     payload: MiniAppStatementConfirmRequest,
     request: Request,
     services: ServicesDep,
 ) -> MiniAppPaymentActionOut:
     actor = require_admin(request)
-    fee = require_fee_config(services)
     result = (
         services.guest_payments_workflow.confirm_statement_charge(
+            collection_id,
             user_id=payload.user_id,
             amount_minor=payload.amount_minor,
             currency=payload.currency,
             guests_covered=payload.guests_covered,
             details=payload.details,
-            fee=fee,
             actor_id=int(actor.id),
         )
     )
     logger.info(
-        "MiniApp statement payment actor_id=%s user_id=%s guests=%s status=%s",
+        "MiniApp statement payment actor_id=%s collection_id=%s user_id=%s guests=%s status=%s",
         actor.id,
+        collection_id,
         payload.user_id,
         payload.guests_covered,
         result.status,
@@ -344,16 +567,21 @@ def confirm_statement_row(
     )
 
 
-@router.get("/payments", response_model=MiniAppPaymentPage)
+@router.get(
+    "/collections/{collection_id}/payments",
+    response_model=MiniAppPaymentPage,
+)
 def list_payments(
+    collection_id: int,
     request: Request,
     services: ServicesDep,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> MiniAppPaymentPage:
     require_admin(request)
+    _require_collection_or_404(services, collection_id)
     page = services.guest_payments_workflow.list_paid_page(
-        limit=limit, offset=offset
+        collection_id, limit=limit, offset=offset
     )
     return MiniAppPaymentPage(
         items=[_view_out(view) for view in page.items],
@@ -361,6 +589,82 @@ def list_payments(
     )
 
 
+@router.get(
+    "/collections/{collection_id}/unpaid",
+    response_model=MiniAppUnpaidPage,
+)
+def list_unpaid(
+    collection_id: int,
+    request: Request,
+    services: ServicesDep,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+) -> MiniAppUnpaidPage:
+    require_admin(request)
+    _require_collection_or_404(services, collection_id)
+    total = services.guest_payments.count_unpaid_users(collection_id)
+    users = services.guest_payments.list_unpaid_users(
+        collection_id, limit=limit, offset=offset
+    )
+    return MiniAppUnpaidPage(
+        items=[UserOut.model_validate(user) for user in users],
+        total=total,
+    )
+
+
+@router.post(
+    "/collections/{collection_id}/unpaid/{user_id}/pay",
+    response_model=MiniAppPaymentActionOut,
+)
+def pay_unpaid_user(
+    collection_id: int,
+    user_id: int,
+    request: Request,
+    services: ServicesDep,
+) -> MiniAppPaymentActionOut:
+    actor = require_admin(request)
+    fee = require_collection_fee(services, collection_id)
+    user = services.users.get(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if not services.collections.is_participant(collection_id, int(user.id)):
+        raise HTTPException(
+            status_code=409, detail="Пользователь не участвует в сборе"
+        )
+    name = " ".join(
+        part
+        for part in (
+            (user.first_name or "").strip(),
+            (user.last_name or "").strip(),
+        )
+        if part
+    )
+    tag = f"@{user.username}" if user.username else ""
+    details = " ".join(part for part in (name, tag) if part).strip()
+    result = services.guest_payments_workflow.confirm_manual_user_payment(
+        collection_id,
+        user_id=int(user.id),
+        fee=fee,
+        actor_id=int(actor.id),
+        payer_details=details or f"ID {user.id}",
+    )
+    logger.info(
+        "MiniApp unpaid user payment actor_id=%s collection_id=%s user_id=%s status=%s",
+        actor.id,
+        collection_id,
+        user.id,
+        result.status,
+    )
+    return _action_out(
+        services,
+        result.status,
+        int(result.payment.id) if result.payment is not None else None,
+    )
+
+
+# ----------------------------------------------------------------------
+# Payments (global by payment id)
+# ----------------------------------------------------------------------
 @router.get("/payments/{payment_id}", response_model=MiniAppPaymentOut)
 def get_payment(
     payment_id: int, request: Request, services: ServicesDep
@@ -408,7 +712,9 @@ def lookup_second_user(
     view = _active_view_or_404(services, payment_id)
     _require_second_slot(view)
     lookup = services.guest_payments_workflow.find_second_candidate(
-        payload.query, int(view.payment.user_id)
+        int(view.payment.collection_id),
+        payload.query,
+        int(view.payment.user_id),
     )
     return _lookup_out(lookup)
 
@@ -433,6 +739,7 @@ def attach_second_user(
         "cancelled": (409, "Оплата отменена"),
         "same_as_first": (409, "Нельзя указать первого участника"),
         "not_group": (409, "Эта оплата не рассчитана на двоих"),
+        "not_participant": (409, "Пользователь не участвует в сборе"),
         "conflict": (409, "Второй участник уже указан"),
         "already_paid": (409, "Этот пользователь уже оплатил"),
     }
@@ -450,68 +757,3 @@ def attach_second_user(
     )
     view = _active_view_or_404(services, payment_id)
     return _view_out(view)
-
-
-@router.get("/unpaid", response_model=MiniAppUnpaidPage)
-def list_unpaid(
-    request: Request,
-    services: ServicesDep,
-    limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-) -> MiniAppUnpaidPage:
-    require_admin(request)
-    total = services.guest_payments.count_unpaid_users()
-    users = services.guest_payments.list_unpaid_users(
-        limit=limit, offset=offset
-    )
-    return MiniAppUnpaidPage(
-        items=[UserOut.model_validate(user) for user in users],
-        total=total,
-    )
-
-
-@router.post(
-    "/unpaid/{user_id}/pay", response_model=MiniAppPaymentActionOut
-)
-def pay_unpaid_user(
-    user_id: int,
-    request: Request,
-    services: ServicesDep,
-) -> MiniAppPaymentActionOut:
-    actor = require_admin(request)
-    fee = require_fee_config(services)
-    user = services.users.get(user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
-    if user.is_admin:
-        raise HTTPException(
-            status_code=409,
-            detail="Администратор не входит в список оплат",
-        )
-    name = " ".join(
-        part
-        for part in (
-            (user.first_name or "").strip(),
-            (user.last_name or "").strip(),
-        )
-        if part
-    )
-    tag = f"@{user.username}" if user.username else ""
-    details = " ".join(part for part in (name, tag) if part).strip()
-    result = services.guest_payments_workflow.confirm_manual_user_payment(
-        user_id=int(user.id),
-        fee=fee,
-        actor_id=int(actor.id),
-        payer_details=details or f"ID {user.id}",
-    )
-    logger.info(
-        "MiniApp unpaid user payment actor_id=%s user_id=%s status=%s",
-        actor.id,
-        user.id,
-        result.status,
-    )
-    return _action_out(
-        services,
-        result.status,
-        int(result.payment.id) if result.payment is not None else None,
-    )

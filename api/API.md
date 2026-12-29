@@ -338,7 +338,7 @@ Upsert (создаёт или обновляет).
 ### Обзор и доступ
 
 - `GET /miniapp/me` — данные текущего администратора из валидированного initData.
-- `GET /miniapp/overview` — `{access, users, tracks, finance}` для домашнего экрана: переключатели доступа, счётчики пользователей, состояние приёма треков и краткая сводка финансов.
+- `GET /miniapp/overview` — `{access, users, tracks, finance}` для домашнего экрана: переключатели доступа, счётчики пользователей, состояние приёма треков и сводка сборов (`available = collections_count > 0`, `collections_count`, суммарные `unpaid_count` и `payments_count`, `totals_minor: dict[str, int]` по валютам сборов).
 - `PUT /miniapp/access/new-users` `{enabled: bool}` — идемпотентно включает/выключает приём новых пользователей.
 - `PUT /miniapp/access/guest-features` `{enabled: bool}` — идемпотентно включает/выключает гостевые команды и медиа.
 
@@ -348,6 +348,8 @@ Upsert (создаёт или обновляет).
 - `POST /miniapp/users` — создать пользователя по `id`; поля `username`, `first_name`, `last_name`, `is_admin`, `is_blacklisted`. Дубликат ID → `409`.
 - `GET /miniapp/users/{user_id}` — карточка пользователя.
 - `PATCH /miniapp/users/{user_id}` — частичное обновление; явный `null` или пустая строка очищают текстовые поля. Нельзя снять `is_admin` или включить `is_blacklisted` самому себе → `409`.
+- `GET /miniapp/users/{user_id}/collections` — все сборы с `participates: bool`, параметрами взноса и флагом напоминаний; нет пользователя → `404`.
+- `PUT /miniapp/users/{user_id}/collections/{collection_id}` `{participates: bool}` — идемпотентный точечный тумблер участия. `false` при активной оплате участника в этом сборе → `409`; нет пользователя или сбора → `404`. Полный набор участий одним запросом не принимается.
 
 ### Треки
 
@@ -356,22 +358,39 @@ Upsert (создаёт или обновляет).
 - `PATCH /miniapp/tracks/settings` — только тонкие настройки: `max_tracks_per_user` (int ≥ 0), `max_track_duration_ms` (int > 0), `tracks_close_at_ts` (Unix UTC > 0 или `null`). Таймер и анонс обрабатываются `SettingsService.apply_track_settings`.
 - `PUT /miniapp/tracks/acceptance` `{enabled: bool}` — ручной переключатель приёма новых треков. Не меняет `tracks_close_at_ts`, отметку анонса и задания автозакрытия; при истёкшем таймере приём остаётся закрытым.
 
-### Финансы
+### Сборы и финансы
 
-Финансы используют настройки взноса из таблицы `settings` (`guest_fee_amount`, `guest_fee_tolerance_percent`); если они не заданы, берутся значения по умолчанию из `GUEST_FEE_AMOUNT`, `GUEST_FEE_CURRENCY`, `GUEST_FEE_TOLERANCE_PERCENT`. Те же настройки применяются в боте. Если взнос не настроен, `GET /miniapp/finance` возвращает `available=false`, а действия с оплатами — `503`.
+Взнос и допуск больше не глобальные: каждый сбор (`payment_collections`) хранит `title`, `fee_amount_minor`, `currency` (фиксируется при создании), `tolerance_percent` (`0 <= x < 50`) и `reminders_enabled`. Администраторы не исключаются системно: если админ добавлен в участники сбора, он учитывается в должниках, напоминаниях, матчинге и ручной оплате как обычный участник. Отдельного поля/флага «платит за дом» нет.
 
-- `GET /miniapp/finance` — доступность, взнос, число оплативших/неоплативших, суммы по валютам.
-- `GET /miniapp/finance/settings` — `{fee_amount, tolerance_percent, currency, available}`.
-- `PUT /miniapp/finance/settings` `{fee_amount, tolerance_percent}` — валидирует и сохраняет сумму взноса и допустимое отклонение (`0..49,99%`); возвращает обновлённые настройки. Ошибки валидации — `422`.
-- `POST /miniapp/finance/manual/lookup` `{query}` — поиск кандидата; `{status, candidate}`.
-- `POST /miniapp/finance/manual/payments` `{query, user_id}` — повторно проверяет кандидата и создаёт оплату 1×; `{status, payment}` (`created` или `already_paid`).
-- `POST /miniapp/finance/statements/analyze` (multipart `file`) — PDF до 20 МиБ; возвращает `{rows, errors}`. Строки содержат статус (`pending`, `already_paid`, `name_not_found`, `wrong_amount`, `wrong_currency`, `blocked`), кандидата, сумму, валюту, тип `1×`/`2×` и причину.
-- `POST /miniapp/finance/statements/confirm` `{user_id, amount_minor, currency, guests_covered, details}` — подтверждает строку; сумма и число гостей перепроверяются по `FeeConfig`; повтор возвращает `already_paid`.
-- `GET /miniapp/finance/payments?limit=&offset=` — активные оплаты; `GET /miniapp/finance/payments/{id}` — карточка активной оплаты.
-- `POST /miniapp/finance/payments/{id}/second-user/lookup` `{query}` — поиск второго участника; `POST /miniapp/finance/payments/{id}/second-user` `{user_id}` — назначение.
+Коллекции:
+- `GET /miniapp/finance/collections` — список сборов с `participants_count`, `paid_count`, `unpaid_count`, `total_minor: int`, `payments_count` и параметрами взноса.
+- `POST /miniapp/finance/collections` — `{title, fee_amount, currency, tolerance_percent, reminders_enabled?}`; валюта нормализуется в верхний регистр; ошибки валидации → `422`; `201` с карточкой сбора.
+- `GET /miniapp/finance/collections/{id}` — карточка сбора со статистикой; нет сбора → `404`.
+- `PATCH /miniapp/finance/collections/{id}` — `{title?, fee_amount?, tolerance_percent?, reminders_enabled?}`; смена валюты запрещена (`422`); пустое тело или `null` в обязательных полях → `422`.
+
+Участники сбора:
+- `GET /miniapp/finance/collections/{id}/participants?q=&limit=&offset=` — `{items, total}`, элементы содержат поля `UserOut` и `paid: bool` (активная оплата в этом сборе).
+- `POST /miniapp/finance/collections/{id}/participants` `{user_id}` — идемпотентно добавляет участника; нет пользователя/сбора → `404`; возвращает обновлённую карточку сбора.
+- `DELETE /miniapp/finance/collections/{id}/participants/{user_id}` — идемпотентно удаляет; активная оплата пользователя (как первого или второго участника) в этом сборе → `409`; `204`.
+- `POST /miniapp/finance/collections/{id}/participants/copy-from/{source_collection_id}` — идемпотентно копирует недостающих участников; `source == target` → `422`; нет источника → `404`; возвращает `{added}`.
+
+Scoped-финансы сбора:
+- `GET /miniapp/finance/collections/{id}/summary` — сводка сбора: `fee_amount_minor`, `currency`, `tolerance_percent`, `reminders_enabled`, `unique_payers`, `payments_count`, `anonymous_halves`, `total_minor: int`, `unpaid_count`, `participants_count`, `paid_count`.
+- `POST /miniapp/finance/collections/{id}/manual/lookup` `{query}` — поиск только среди участников сбора; `{status, candidate, reason}`; статусы `ok`, `already_paid`, `not_participant`, `not_found`.
+- `POST /miniapp/finance/collections/{id}/manual/payments` `{query, user_id}` — повторно проверяет кандидата среди участников и создаёт оплату 1×; `{status, payment}` (`created` или `already_paid`); не найден среди участников → `404`, несовпадение `user_id` → `409`.
+- `POST /miniapp/finance/collections/{id}/statements/analyze` (multipart `file`) — PDF до 20 МиБ; возвращает `{rows, errors}`. Строки содержат статус (`pending`, `already_paid`, `name_not_found`, `not_participant`, `wrong_amount`, `wrong_currency`, `blocked`), кандидата, сумму, валюту, тип `1×`/`2×` и причину.
+- `POST /miniapp/finance/collections/{id}/statements/confirm` `{user_id, amount_minor, currency, guests_covered, details}` — подтверждает строку; сумма, число гостей и параметры взноса перепроверяются по актуальным настройкам сбора; не участник → `409`; повтор возвращает `already_paid`.
+- `GET /miniapp/finance/collections/{id}/payments?limit=&offset=` — активные оплаты сбора.
+- `GET /miniapp/finance/collections/{id}/unpaid?limit=&offset=` — участники сбора без активной оплаты в этом сборе.
+- `POST /miniapp/finance/collections/{id}/unpaid/{user_id}/pay` — зачисляет ручной перевод 1× для выбранного участника (имя, фамилия и тег сохраняются в основании); повтор возвращает `already_paid`, не участник — `409`, нет пользователя — `404`.
+
+Оплаты по глобальному `payment_id` (сбор определяется по самой оплате):
+- `GET /miniapp/finance/payments/{id}` — карточка активной оплаты (включает `collection_id`).
+- `POST /miniapp/finance/payments/{id}/second-user/lookup` `{query}` — поиск второго участника только среди участников сбора оплаты; возможен статус `not_participant`.
+- `POST /miniapp/finance/payments/{id}/second-user` `{user_id}` — назначение второго участника; не участник сбора → `409`.
 - `POST /miniapp/finance/payments/{id}/cancel` — отмена оплаты с фиксацией `cancelled_by`.
-- `GET /miniapp/finance/unpaid?limit=&offset=` — список неоплативших.
-- `POST /miniapp/finance/unpaid/{user_id}/pay` — зачисляет ручной перевод 1× для выбранного пользователя (имя, фамилия и тег сохраняются в основании); повтор возвращает `already_paid`, администратор — `409`.
+
+Старые unscoped-маршруты (`/miniapp/finance`, `/miniapp/finance/settings`, `/miniapp/finance/unpaid`, `/miniapp/finance/manual/*`, `/miniapp/finance/statements/*`, `/miniapp/finance/payments` без id) удалены.
 
 ### API токены
 

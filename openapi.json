@@ -2928,6 +2928,113 @@
         }
       }
     },
+    "/miniapp/users/{user_id}/collections": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "List User Collections",
+        "operationId": "list_user_collections_miniapp_users__user_id__collections_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MiniAppUserCollectionOut"
+                  },
+                  "title": "Response List User Collections Miniapp Users  User Id  Collections Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/users/{user_id}/collections/{collection_id}": {
+      "put": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Set User Collection",
+        "operationId": "set_user_collection_miniapp_users__user_id__collections__collection_id__put",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MiniAppUserCollectionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppUserCollectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/miniapp/tracks": {
       "get": {
         "tags": [
@@ -3085,70 +3192,53 @@
         }
       }
     },
-    "/miniapp/finance": {
+    "/miniapp/finance/collections": {
       "get": {
         "tags": [
           "miniapp"
         ],
-        "summary": "Get Finance Summary",
-        "operationId": "get_finance_summary_miniapp_finance_get",
+        "summary": "List Collections",
+        "operationId": "list_collections_miniapp_finance_collections_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MiniAppFinanceSummaryOut"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/miniapp/finance/settings": {
-      "get": {
-        "tags": [
-          "miniapp"
-        ],
-        "summary": "Get Finance Settings",
-        "operationId": "get_finance_settings_miniapp_finance_settings_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MiniAppFinanceSettingsOut"
+                  "items": {
+                    "$ref": "#/components/schemas/MiniAppCollectionOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Collections Miniapp Finance Collections Get"
                 }
               }
             }
           }
         }
       },
-      "put": {
+      "post": {
         "tags": [
           "miniapp"
         ],
-        "summary": "Update Finance Settings",
-        "operationId": "update_finance_settings_miniapp_finance_settings_put",
+        "summary": "Create Collection",
+        "operationId": "create_collection_miniapp_finance_collections_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MiniAppFinanceSettingsPatch"
+                "$ref": "#/components/schemas/MiniAppCollectionCreate"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MiniAppFinanceSettingsOut"
+                  "$ref": "#/components/schemas/MiniAppCollectionOut"
                 }
               }
             }
@@ -3166,22 +3256,388 @@
         }
       }
     },
-    "/miniapp/finance/manual/lookup": {
+    "/miniapp/finance/collections/{collection_id}": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Get Collection",
+        "operationId": "get_collection_miniapp_finance_collections__collection_id__get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Update Collection",
+        "operationId": "update_collection_miniapp_finance_collections__collection_id__patch",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MiniAppCollectionPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/participants": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "List Collection Participants",
+        "operationId": "list_collection_participants_miniapp_finance_collections__collection_id__participants_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionParticipantPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Add Collection Participant",
+        "operationId": "add_collection_participant_miniapp_finance_collections__collection_id__participants_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MiniAppCollectionParticipantCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/participants/{user_id}": {
+      "delete": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Remove Collection Participant",
+        "operationId": "remove_collection_participant_miniapp_finance_collections__collection_id__participants__user_id__delete",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/participants/copy-from/{source_collection_id}": {
+      "post": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Copy Collection Participants",
+        "operationId": "copy_collection_participants_miniapp_finance_collections__collection_id__participants_copy_from__source_collection_id__post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "source_collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Source Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionCopyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/summary": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Get Collection Summary",
+        "operationId": "get_collection_summary_miniapp_finance_collections__collection_id__summary_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppCollectionSummaryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/manual/lookup": {
       "post": {
         "tags": [
           "miniapp"
         ],
         "summary": "Manual Lookup",
-        "operationId": "manual_lookup_miniapp_finance_manual_lookup_post",
+        "operationId": "manual_lookup_miniapp_finance_collections__collection_id__manual_lookup_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MiniAppLookupRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -3207,22 +3663,33 @@
         }
       }
     },
-    "/miniapp/finance/manual/payments": {
+    "/miniapp/finance/collections/{collection_id}/manual/payments": {
       "post": {
         "tags": [
           "miniapp"
         ],
         "summary": "Manual Payment",
-        "operationId": "manual_payment_miniapp_finance_manual_payments_post",
+        "operationId": "manual_payment_miniapp_finance_collections__collection_id__manual_payments_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MiniAppManualPaymentRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -3248,22 +3715,33 @@
         }
       }
     },
-    "/miniapp/finance/statements/analyze": {
+    "/miniapp/finance/collections/{collection_id}/statements/analyze": {
       "post": {
         "tags": [
           "miniapp"
         ],
         "summary": "Analyze Statement",
-        "operationId": "analyze_statement_miniapp_finance_statements_analyze_post",
+        "operationId": "analyze_statement_miniapp_finance_collections__collection_id__statements_analyze_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/Body_analyze_statement_miniapp_finance_statements_analyze_post"
+                "$ref": "#/components/schemas/Body_analyze_statement_miniapp_finance_collections__collection_id__statements_analyze_post"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -3289,22 +3767,33 @@
         }
       }
     },
-    "/miniapp/finance/statements/confirm": {
+    "/miniapp/finance/collections/{collection_id}/statements/confirm": {
       "post": {
         "tags": [
           "miniapp"
         ],
         "summary": "Confirm Statement Row",
-        "operationId": "confirm_statement_row_miniapp_finance_statements_confirm_post",
+        "operationId": "confirm_statement_row_miniapp_finance_collections__collection_id__statements_confirm_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MiniAppStatementConfirmRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -3330,14 +3819,23 @@
         }
       }
     },
-    "/miniapp/finance/payments": {
+    "/miniapp/finance/collections/{collection_id}/payments": {
       "get": {
         "tags": [
           "miniapp"
         ],
         "summary": "List Payments",
-        "operationId": "list_payments_miniapp_finance_payments_get",
+        "operationId": "list_payments_miniapp_finance_collections__collection_id__payments_get",
         "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -3369,6 +3867,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MiniAppPaymentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/unpaid": {
+      "get": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "List Unpaid",
+        "operationId": "list_unpaid_miniapp_finance_collections__collection_id__unpaid_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppUnpaidPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/miniapp/finance/collections/{collection_id}/unpaid/{user_id}/pay": {
+      "post": {
+        "tags": [
+          "miniapp"
+        ],
+        "summary": "Pay Unpaid User",
+        "operationId": "pay_unpaid_user_miniapp_finance_collections__collection_id__unpaid__user_id__pay_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiniAppPaymentActionOut"
                 }
               }
             }
@@ -3557,104 +4171,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MiniAppPaymentOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/miniapp/finance/unpaid": {
-      "get": {
-        "tags": [
-          "miniapp"
-        ],
-        "summary": "List Unpaid",
-        "operationId": "list_unpaid_miniapp_finance_unpaid_get",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 20,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 0,
-              "title": "Offset"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MiniAppUnpaidPage"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/miniapp/finance/unpaid/{user_id}/pay": {
-      "post": {
-        "tags": [
-          "miniapp"
-        ],
-        "summary": "Pay Unpaid User",
-        "operationId": "pay_unpaid_user_miniapp_finance_unpaid__user_id__pay_post",
-        "parameters": [
-          {
-            "name": "user_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "User Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MiniAppPaymentActionOut"
                 }
               }
             }
@@ -3867,7 +4383,7 @@
         "type": "object",
         "title": "BlacklistUpdate"
       },
-      "Body_analyze_statement_miniapp_finance_statements_analyze_post": {
+      "Body_analyze_statement_miniapp_finance_collections__collection_id__statements_analyze_post": {
         "properties": {
           "file": {
             "type": "string",
@@ -3880,7 +4396,7 @@
         "required": [
           "file"
         ],
-        "title": "Body_analyze_statement_miniapp_finance_statements_analyze_post"
+        "title": "Body_analyze_statement_miniapp_finance_collections__collection_id__statements_analyze_post"
       },
       "Body_upload_photo_photos_upload_post": {
         "properties": {
@@ -4167,6 +4683,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "type": "object",
@@ -4226,64 +4753,93 @@
         ],
         "title": "MiniAppCandidateOut"
       },
-      "MiniAppFinanceSettingsOut": {
+      "MiniAppCollectionCopyOut": {
         "properties": {
-          "fee_amount": {
-            "type": "string",
-            "title": "Fee Amount"
-          },
-          "tolerance_percent": {
-            "type": "string",
-            "title": "Tolerance Percent"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "available": {
-            "type": "boolean",
-            "title": "Available"
+          "added": {
+            "type": "integer",
+            "title": "Added"
           }
         },
         "type": "object",
         "required": [
-          "fee_amount",
-          "tolerance_percent",
-          "currency",
-          "available"
+          "added"
         ],
-        "title": "MiniAppFinanceSettingsOut"
+        "title": "MiniAppCollectionCopyOut"
       },
-      "MiniAppFinanceSettingsPatch": {
+      "MiniAppCollectionCreate": {
         "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Title"
+          },
           "fee_amount": {
             "type": "string",
             "maxLength": 32,
             "minLength": 1,
             "title": "Fee Amount"
           },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "pattern": "^[A-Za-z]{3}$",
+            "title": "Currency"
+          },
           "tolerance_percent": {
             "type": "string",
             "maxLength": 16,
             "minLength": 1,
             "title": "Tolerance Percent"
+          },
+          "reminders_enabled": {
+            "type": "boolean",
+            "title": "Reminders Enabled",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "title",
           "fee_amount",
+          "currency",
           "tolerance_percent"
         ],
-        "title": "MiniAppFinanceSettingsPatch"
+        "title": "MiniAppCollectionCreate"
       },
-      "MiniAppFinanceSummaryOut": {
+      "MiniAppCollectionOut": {
         "properties": {
-          "available": {
-            "type": "boolean",
-            "title": "Available"
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
           },
           "fee_amount_minor": {
+            "type": "integer",
+            "title": "Fee Amount Minor"
+          },
+          "fee_amount": {
+            "type": "string",
+            "title": "Fee Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "tolerance_percent": {
+            "type": "string",
+            "title": "Tolerance Percent"
+          },
+          "reminders_enabled": {
+            "type": "boolean",
+            "title": "Reminders Enabled"
+          },
+          "created_by": {
             "anyOf": [
               {
                 "type": "integer"
@@ -4292,9 +4848,81 @@
                 "type": "null"
               }
             ],
-            "title": "Fee Amount Minor"
+            "title": "Created By"
           },
-          "currency": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "participants_count": {
+            "type": "integer",
+            "title": "Participants Count",
+            "default": 0
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count",
+            "default": 0
+          },
+          "unpaid_count": {
+            "type": "integer",
+            "title": "Unpaid Count",
+            "default": 0
+          },
+          "total_minor": {
+            "type": "integer",
+            "title": "Total Minor",
+            "default": 0
+          },
+          "payments_count": {
+            "type": "integer",
+            "title": "Payments Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "fee_amount_minor",
+          "fee_amount",
+          "currency",
+          "tolerance_percent",
+          "reminders_enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MiniAppCollectionOut"
+      },
+      "MiniAppCollectionParticipantCreate": {
+        "properties": {
+          "user_id": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "exclusiveMinimum": 0.0,
+            "title": "User Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "title": "MiniAppCollectionParticipantCreate"
+      },
+      "MiniAppCollectionParticipantOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "username": {
             "anyOf": [
               {
                 "type": "string"
@@ -4303,12 +4931,116 @@
                 "type": "null"
               }
             ],
-            "title": "Currency"
+            "title": "Username"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin"
+          },
+          "is_blacklisted": {
+            "type": "boolean",
+            "title": "Is Blacklisted"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Registered At"
+          },
+          "last_active": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Active"
+          },
+          "paid": {
+            "type": "boolean",
+            "title": "Paid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "is_admin",
+          "is_blacklisted",
+          "registered_at",
+          "last_active",
+          "paid"
+        ],
+        "title": "MiniAppCollectionParticipantOut"
+      },
+      "MiniAppCollectionParticipantPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MiniAppCollectionParticipantOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MiniAppCollectionParticipantPage"
+      },
+      "MiniAppCollectionPatch": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
           },
           "tolerance_percent": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 16
               },
               {
                 "type": "null"
@@ -4316,20 +5048,117 @@
             ],
             "title": "Tolerance Percent"
           },
+          "reminders_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminders Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MiniAppCollectionPatch"
+      },
+      "MiniAppCollectionSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "fee_amount_minor": {
+            "type": "integer",
+            "title": "Fee Amount Minor"
+          },
+          "fee_amount": {
+            "type": "string",
+            "title": "Fee Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "tolerance_percent": {
+            "type": "string",
+            "title": "Tolerance Percent"
+          },
+          "reminders_enabled": {
+            "type": "boolean",
+            "title": "Reminders Enabled"
+          },
           "unique_payers": {
             "type": "integer",
-            "title": "Unique Payers",
-            "default": 0
+            "title": "Unique Payers"
           },
           "payments_count": {
             "type": "integer",
-            "title": "Payments Count",
-            "default": 0
+            "title": "Payments Count"
           },
           "anonymous_halves": {
             "type": "integer",
-            "title": "Anonymous Halves",
-            "default": 0
+            "title": "Anonymous Halves"
+          },
+          "total_minor": {
+            "type": "integer",
+            "title": "Total Minor"
+          },
+          "unpaid_count": {
+            "type": "integer",
+            "title": "Unpaid Count"
+          },
+          "participants_count": {
+            "type": "integer",
+            "title": "Participants Count"
+          },
+          "paid_count": {
+            "type": "integer",
+            "title": "Paid Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "fee_amount_minor",
+          "fee_amount",
+          "currency",
+          "tolerance_percent",
+          "reminders_enabled",
+          "unique_payers",
+          "payments_count",
+          "anonymous_halves",
+          "total_minor",
+          "unpaid_count",
+          "participants_count",
+          "paid_count"
+        ],
+        "title": "MiniAppCollectionSummaryOut"
+      },
+      "MiniAppFinanceOverviewOut": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "collections_count": {
+            "type": "integer",
+            "title": "Collections Count"
+          },
+          "unpaid_count": {
+            "type": "integer",
+            "title": "Unpaid Count"
+          },
+          "payments_count": {
+            "type": "integer",
+            "title": "Payments Count"
           },
           "totals_minor": {
             "additionalProperties": {
@@ -4337,18 +5166,16 @@
             },
             "type": "object",
             "title": "Totals Minor"
-          },
-          "unpaid_count": {
-            "type": "integer",
-            "title": "Unpaid Count",
-            "default": 0
           }
         },
         "type": "object",
         "required": [
-          "available"
+          "available",
+          "collections_count",
+          "unpaid_count",
+          "payments_count"
         ],
-        "title": "MiniAppFinanceSummaryOut"
+        "title": "MiniAppFinanceOverviewOut"
       },
       "MiniAppLookupRequest": {
         "properties": {
@@ -4401,7 +5228,7 @@
             "$ref": "#/components/schemas/MiniAppTracksSummaryOut"
           },
           "finance": {
-            "$ref": "#/components/schemas/MiniAppFinanceSummaryOut"
+            "$ref": "#/components/schemas/MiniAppFinanceOverviewOut"
           }
         },
         "type": "object",
@@ -4441,6 +5268,10 @@
           "id": {
             "type": "integer",
             "title": "Id"
+          },
+          "collection_id": {
+            "type": "integer",
+            "title": "Collection Id"
           },
           "user_id": {
             "type": "integer",
@@ -4547,6 +5378,7 @@
         "type": "object",
         "required": [
           "id",
+          "collection_id",
           "user_id",
           "amount_minor",
           "currency",
@@ -5020,6 +5852,68 @@
           "total"
         ],
         "title": "MiniAppUnpaidPage"
+      },
+      "MiniAppUserCollectionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "fee_amount_minor": {
+            "type": "integer",
+            "title": "Fee Amount Minor"
+          },
+          "fee_amount": {
+            "type": "string",
+            "title": "Fee Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "tolerance_percent": {
+            "type": "string",
+            "title": "Tolerance Percent"
+          },
+          "reminders_enabled": {
+            "type": "boolean",
+            "title": "Reminders Enabled"
+          },
+          "participates": {
+            "type": "boolean",
+            "title": "Participates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "fee_amount_minor",
+          "fee_amount",
+          "currency",
+          "tolerance_percent",
+          "reminders_enabled",
+          "participates"
+        ],
+        "title": "MiniAppUserCollectionOut"
+      },
+      "MiniAppUserCollectionUpdate": {
+        "properties": {
+          "participates": {
+            "type": "boolean",
+            "title": "Participates"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "participates"
+        ],
+        "title": "MiniAppUserCollectionUpdate"
       },
       "MiniAppUserCreate": {
         "properties": {

@@ -7,15 +7,19 @@ from fastapi import HTTPException, Request
 from api.miniapp_auth import TelegramWebAppUser
 from api.schemas import (
     MiniAppCandidateOut,
-    MiniAppFinanceSettingsOut,
-    MiniAppFinanceSummaryOut,
+    MiniAppCollectionOut,
+    MiniAppFinanceOverviewOut,
     MiniAppPaymentOut,
     MiniAppTrackSettingsOut,
     UserOut,
 )
 from core.context import Services
 from core.env import get_env
-from core.services import GuestPaymentsWorkflowService, SettingsService
+from core.services import (
+    CollectionStats,
+    GuestPaymentsWorkflowService,
+    SettingsService,
+)
 from core.services.guest_payments.fee import FeeConfig, format_decimal_plain
 from core.services.guest_payments.workflow import Candidate, PaidPaymentView
 
@@ -44,57 +48,56 @@ def require_admin(request: Request) -> TelegramWebAppUser:
     return user
 
 
-def require_fee_config(services: Services) -> FeeConfig:
-    fee = services.settings.get_guest_fee_config()
-    if fee is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Финансы не настроены: укажите взнос и отклонение в настройках.",
-        )
-    return fee
+def require_collection_fee(
+    services: Services, collection_id: int
+) -> FeeConfig:
+    return services.collections.get_fee_config(collection_id)
 
 
-def finance_settings_out(services: Services) -> MiniAppFinanceSettingsOut:
-    fee = services.settings.get_guest_fee_config()
-    if fee is not None:
-        return MiniAppFinanceSettingsOut(
-            fee_amount=format_decimal_plain(fee.amount),
-            tolerance_percent=format_decimal_plain(fee.tolerance_percent),
-            currency=fee.currency_code,
-            available=True,
-        )
-    amount, currency, tolerance = services.settings.get_guest_fee_settings()
-    return MiniAppFinanceSettingsOut(
-        fee_amount=amount,
-        tolerance_percent=tolerance,
-        currency=currency,
-        available=False,
+def collection_out(
+    services: Services, stats: CollectionStats
+) -> MiniAppCollectionOut:
+    collection = stats.collection
+    fee = services.collections.fee_config_for(collection)
+    return MiniAppCollectionOut(
+        id=int(collection.id),
+        title=collection.title,
+        fee_amount_minor=int(collection.fee_amount_minor),
+        fee_amount=format_decimal_plain(fee.amount),
+        currency=collection.currency,
+        tolerance_percent=format_decimal_plain(fee.tolerance_percent),
+        reminders_enabled=bool(collection.reminders_enabled),
+        created_by=(
+            int(collection.created_by)
+            if collection.created_by is not None
+            else None
+        ),
+        created_at=collection.created_at,
+        updated_at=collection.updated_at,
+        participants_count=stats.participants_count,
+        paid_count=stats.paid_count,
+        unpaid_count=stats.unpaid_count,
+        total_minor=int(stats.total_minor),
+        payments_count=stats.payments_count,
     )
 
 
-def finance_summary(services: Services) -> MiniAppFinanceSummaryOut:
-    fee = services.settings.get_guest_fee_config()
-    summary = services.guest_payments.summary()
-    unpaid_count = services.guest_payments.count_unpaid_users()
-    if fee is None:
-        return MiniAppFinanceSummaryOut(
-            available=False,
-            unique_payers=summary.unique_payers,
-            payments_count=summary.payments_count,
-            anonymous_halves=summary.anonymous_halves,
-            totals_minor=dict(summary.totals_minor),
-            unpaid_count=unpaid_count,
-        )
-    return MiniAppFinanceSummaryOut(
-        available=True,
-        fee_amount_minor=fee.amount_minor,
-        currency=fee.currency_code,
-        tolerance_percent=format_decimal_plain(fee.tolerance_percent),
-        unique_payers=summary.unique_payers,
-        payments_count=summary.payments_count,
-        anonymous_halves=summary.anonymous_halves,
-        totals_minor=dict(summary.totals_minor),
+def finance_overview(services: Services) -> MiniAppFinanceOverviewOut:
+    stats_list = services.collections.list_collections()
+    totals: dict[str, int] = {}
+    unpaid_count = 0
+    payments_count = 0
+    for stats in stats_list:
+        currency = stats.collection.currency
+        totals[currency] = totals.get(currency, 0) + int(stats.total_minor)
+        unpaid_count += int(stats.unpaid_count)
+        payments_count += int(stats.payments_count)
+    return MiniAppFinanceOverviewOut(
+        available=bool(stats_list),
+        collections_count=len(stats_list),
         unpaid_count=unpaid_count,
+        payments_count=payments_count,
+        totals_minor=totals,
     )
 
 
@@ -114,6 +117,7 @@ def payment_view_out(view: PaidPaymentView) -> MiniAppPaymentOut:
     payment = view.payment
     return MiniAppPaymentOut(
         id=int(payment.id),
+        collection_id=int(payment.collection_id),
         user_id=int(payment.user_id),
         second_user_id=(
             int(payment.second_user_id)

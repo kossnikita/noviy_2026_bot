@@ -1,5 +1,5 @@
 import type {
-  FinanceSummary,
+  FinanceOverview,
   TracksSummary,
   TrackSettings,
   UsersSummary,
@@ -81,16 +81,23 @@ export function usersSummaryText(
 }
 
 export function financeSummaryText(
-  finance: Pick<FinanceSummary, 'available' | 'unpaid_count'>,
+  finance: Pick<
+    FinanceOverview,
+    'available' | 'collections_count' | 'unpaid_count'
+  >,
 ): string {
-  if (!finance.available) {
-    return 'Не настроены';
+  if (!finance.available || finance.collections_count === 0) {
+    return 'Сборы не созданы';
   }
-  return `${finance.unpaid_count} ${pluralize(finance.unpaid_count, [
-    'не оплатил',
-    'не оплатили',
-    'не оплатили',
-  ])}`;
+  const collections = `${finance.collections_count} ${pluralize(
+    finance.collections_count,
+    ['сбор', 'сбора', 'сборов'],
+  )}`;
+  const unpaid = `${finance.unpaid_count} ${pluralize(
+    finance.unpaid_count,
+    ['не оплатил', 'не оплатили', 'не оплатили'],
+  )}`;
+  return `${collections} · ${unpaid}`;
 }
 
 export function trackTimerNote(tracks: TrackStateShape): string {

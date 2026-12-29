@@ -1,8 +1,15 @@
 """Guest payments domain services and helpers."""
 
+from core.services.guest_payments.collections import (
+    CollectionParticipantView,
+    CollectionService,
+    CollectionStats,
+    UserCollectionState,
+)
 from core.services.guest_payments.fee import (
     FeeConfig,
     FeeConfigError,
+    fee_error_detail,
     format_decimal_plain,
     format_minor_units,
     format_money_amount,
@@ -53,8 +60,13 @@ __all__ = [
     "AttachSecondUserResult",
     "Candidate",
     "CandidateLookup",
+    "CollectionParticipantView",
+    "CollectionService",
+    "CollectionStats",
     "FeeConfig",
     "FeeConfigError",
+    "UserCollectionState",
+    "fee_error_detail",
     "GuestPaymentRecordResult",
     "GuestPaymentService",
     "GuestPaymentSummary",

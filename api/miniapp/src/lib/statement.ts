@@ -13,6 +13,7 @@ export function outcomeReason(row: StatementRow): string {
     wrong_currency: 'Валюта не подходит',
     wrong_amount: 'Сумма не подходит',
     name_not_found: 'Имя не найдено',
+    not_participant: 'Не участник сбора',
     already_paid: 'Уже оплатил',
   };
   return labels[row.status] ?? 'Строка не подходит';

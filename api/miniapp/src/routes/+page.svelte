@@ -15,7 +15,6 @@
     usersSummaryText,
   } from '#lib/domain.ts';
   import {
-    formatMoney,
     formatTimestamp,
     pluralize,
   } from '#lib/format.ts';
@@ -265,18 +264,12 @@
         <li>
           <a class="row-link" href={resolve('/finance')}>
             <span>
-              <span class="row-title">Финансы</span>
+              <span class="row-title">Сборы</span>
               <span class="row-meta">
-                {#if overview.finance.available}
-                  Взнос {formatMoney(overview.finance.fee_amount_minor, overview.finance.currency)}
-                  (±{overview.finance.tolerance_percent}%)
-                {:else}
-                  Взнос не настроен
-                {/if}
+                {financeSummaryText(overview.finance)}
               </span>
             </span>
             <span class="row-side">
-              {financeSummaryText(overview.finance)}
               <span class="chevron" aria-hidden="true">›</span>
             </span>
           </a>

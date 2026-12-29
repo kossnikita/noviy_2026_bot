@@ -21,6 +21,8 @@ PAGE_SIZE = 10
 MAX_MESSAGE_CHARS = 3700
 
 MENU_CB = "guest_payments:menu"
+COLLECTIONS_CB = "guest_payments:collections"
+COLLECTION_PREFIX = "guest_payments:col:"
 PDF_CB = "guest_payments:pdf"
 MANUAL_CB = "guest_payments:manual"
 BACK_ADMIN_CB = "guest_payments:back_admin"
@@ -33,7 +35,11 @@ CXL_NO_PREFIX = "guest_payments:cxl_no:"
 CONFIRM_PREFIX = "guest_payments:confirm:"
 SECOND_SKIP_PREFIX = "guest_payments:second_skip:"
 
-UNAVAILABLE_TEXT = "Раздел оплат недоступен: проверьте GUEST_FEE_AMOUNT/допуск."
+NO_COLLECTIONS_TEXT = "Сборы не созданы — создайте в Mini App."
+COLLECTION_UNAVAILABLE_TEXT = "Сбор недоступен."
+FEE_CHANGED_TEXT = (
+    "Параметры сбора изменились. Загрузите выписку заново."
+)
 STALE_TEXT = "Сессия устарела или время ожидания истекло."
 NOT_ADMIN_TEXT = "Недостаточно прав."
 PRIVATE_ONLY_TEXT = "Только в личном чате."
@@ -91,9 +97,60 @@ def format_totals(totals_minor: dict[str, int]) -> str:
     return ", ".join(parts)
 
 
+def collections_text(collections: Iterable[Any]) -> str:
+    items = list(collections)
+    lines = ["💰 <b>Сборы</b>", ""]
+    if not items:
+        lines.append(NO_COLLECTIONS_TEXT)
+        return "\n".join(lines)
+    lines.append("Выберите сбор.")
+    lines.append("")
+    for item in items:
+        collection = item.collection
+        lines.append(
+            f"• <b>{esc(collection.title)}</b> — оплатили "
+            f"<b>{int(item.paid_count)}</b> из "
+            f"<b>{int(item.participants_count)}</b>"
+        )
+    return "\n".join(lines)
+
+
+def collections_keyboard(
+    collections: Iterable[Any], *, can_back_admin: bool
+) -> InlineKeyboardMarkup:
+    items = list(collections)
+    rows: list[list[Any]] = []
+    for item in items:
+        collection = item.collection
+        title = str(collection.title)
+        if len(title) > 32:
+            title = title[:31].rstrip() + "…"
+        rows.append(
+            [
+                btn(
+                    f"📁 {title} · {int(item.paid_count)}/{int(item.participants_count)}",
+                    callback_data=f"{COLLECTION_PREFIX}{int(collection.id)}",
+                )
+            ]
+        )
+    if items:
+        rows.append(
+            [btn("🔄 Обновить", callback_data=COLLECTIONS_CB)]
+        )
+    bottom = [btn("✖️ Закрыть", callback_data=CLOSE_CB)]
+    if can_back_admin:
+        bottom.insert(
+            0,
+            btn("⬅️ В админ-панель", callback_data=BACK_ADMIN_CB),
+        )
+    rows.append(bottom)
+    return kb(*rows)
+
+
 def menu_text(
     fee: FeeConfig,
     *,
+    collection_title: str,
     unique_payers: int,
     totals_minor: dict[str, int],
     anonymous_halves: int,
@@ -101,6 +158,7 @@ def menu_text(
 ) -> str:
     lines = [
         "💰 <b>Оплаты гостей</b>",
+        f"Сбор: <b>{esc(collection_title)}</b>",
         "",
         f"Взнос: <b>{esc(fee.format_fee())}</b>",
         f"Оплатили: <b>{int(unique_payers)}</b>",
@@ -133,31 +191,42 @@ def menu_keyboard(*, can_back_admin: bool) -> InlineKeyboardMarkup:
             btn("✅ Оплатившие", callback_data=f"{PAID_PREFIX}0"),
             btn("⏳ Не оплатили", callback_data=f"{UNPAID_PREFIX}0"),
         ],
+        [btn("⬅️ К списку сборов", callback_data=COLLECTIONS_CB)],
         bottom,
     )
 
 
-def pdf_prompt_text(fee: FeeConfig) -> str:
-    return "\n".join(
+def pdf_prompt_text(
+    fee: FeeConfig, *, collection_title: Optional[str] = None
+) -> str:
+    lines = ["📄 <b>Загрузка выписки</b>", ""]
+    if collection_title:
+        lines.append(f"Сбор: <b>{esc(collection_title)}</b>")
+    lines.extend(
         [
-            "📄 <b>Загрузка выписки</b>",
-            "",
             "Отправьте PDF-выписку Kaspi (до 20 МиБ) в этот чат.",
             f"Взнос: {esc(fee.format_fee())}",
             "В обработку попадут только входящие пополнения.",
         ]
     )
+    return "\n".join(lines)
 
 
 def manual_prompt_text(
-    fee: FeeConfig, *, notice: Optional[str] = None
+    fee: FeeConfig,
+    *,
+    notice: Optional[str] = None,
+    collection_title: Optional[str] = None,
 ) -> str:
     lines = ["✍️ <b>Ручной ввод оплаты</b>", ""]
+    if collection_title:
+        lines.append(f"Сбор: <b>{esc(collection_title)}</b>")
+        lines.append("")
     if notice:
         lines.extend([esc(notice), ""])
     lines.extend(
         [
-            "Отправьте @username, имя, имя и фамилию или фамилию и имя.",
+            "Отправьте @username, имя, имя и фамилию или фамилия и имя.",
             f"Взнос: {esc(fee.format_fee())}",
         ]
     )

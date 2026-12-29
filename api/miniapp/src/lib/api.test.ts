@@ -98,7 +98,7 @@ describe('miniapp api client', () => {
     const file = new File(['%PDF-1.4'], 'statement.pdf', {
       type: 'application/pdf',
     });
-    await analyzeStatement(file, { initData: 'signed', fetchImpl });
+    await analyzeStatement(1, file, { initData: 'signed', fetchImpl });
     const headers = seenInit?.headers as Record<string, string>;
     expect(headers['Content-Type']).toBeUndefined();
     expect(seenInit?.body).toBeInstanceOf(FormData);

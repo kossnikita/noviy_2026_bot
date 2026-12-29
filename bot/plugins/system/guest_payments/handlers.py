@@ -28,6 +28,7 @@ from bot.routers.admin.dashboard import (
     load_dashboard_state,
 )
 from bot.ui import Card, btn, esc, safe_answer, send_card
+from core.errors import ServiceError
 from core.services.guest_payments import (
     Candidate,
     FeeConfig,
@@ -65,6 +66,7 @@ class PendingConfirm:
     query_text: str = ""
     payment_id: Optional[int] = None
     page: int = 0
+    collection_id: Optional[int] = None
 
 
 @dataclass
@@ -72,6 +74,7 @@ class AdminSession:
     admin_id: int
     token: str
     chat_id: int = 0
+    collection_id: Optional[int] = None
     card: Optional[Card] = None
     input_step: Optional[InputStep] = None
     confirm: Optional[PendingConfirm] = None
@@ -82,6 +85,7 @@ _STATUS_LABELS = {
     "confirmed": "✅ Подтверждено",
     "declined": "❌ Админ отказался",
     "already_paid": "⚠️ Уже оплатил",
+    "not_participant": "⚠️ Не участник сбора",
     "blocked": "🔒 Заблокировано",
     "wrong_currency": "⚠️ Валюта не подходит",
     "wrong_amount": "⚠️ Сумма не подходит",
@@ -100,24 +104,47 @@ async def _safe_clear_state(state: Optional[FSMContext]) -> None:
 
 
 class GuestPaymentsController:
-    def __init__(self, ctx: BotContext, fee: Optional[FeeConfig]):
+    def __init__(self, ctx: BotContext):
         self._ctx = ctx
         self._services = ctx.services
+        self._collections = ctx.services.collections
         self._payments = ctx.services.guest_payments
         self._workflow = ctx.services.guest_payments_workflow
         self._users = ctx.services.users
-        self._fallback_fee = fee
         self._sessions: dict[int, AdminSession] = {}
         self._timers = FlowTimers()
         self._log = _LOG
 
-    def current_fee(self) -> Optional[FeeConfig]:
-        fee = self._services.settings.get_guest_fee_config()
-        return fee if fee is not None else self._fallback_fee
+    async def _collection_fee(
+        self, collection_id: Optional[int]
+    ) -> Optional[FeeConfig]:
+        if collection_id is None:
+            return None
+        try:
+            return await asyncio.to_thread(
+                self._collections.get_fee_config, int(collection_id)
+            )
+        except Exception:
+            return None
 
-    @property
-    def _fee(self) -> Optional[FeeConfig]:
-        return self.current_fee()
+    async def _session_fee(
+        self, session: Optional[AdminSession]
+    ) -> Optional[FeeConfig]:
+        if session is None:
+            return None
+        return await self._collection_fee(session.collection_id)
+
+    async def _load_collection(
+        self, collection_id: Optional[int]
+    ) -> Optional[Any]:
+        if collection_id is None:
+            return None
+        try:
+            return await asyncio.to_thread(
+                self._collections.get_collection, int(collection_id)
+            )
+        except Exception:
+            return None
 
     # ------------------------------------------------------------------
     # Registration
@@ -150,6 +177,13 @@ class GuestPaymentsController:
         )
         router.callback_query.register(
             self._on_menu_callback, F.data == ui.MENU_CB
+        )
+        router.callback_query.register(
+            self._on_collections_callback, F.data == ui.COLLECTIONS_CB
+        )
+        router.callback_query.register(
+            self._on_collection_select,
+            F.data.startswith(ui.COLLECTION_PREFIX),
         )
         router.callback_query.register(
             self._on_pdf_callback, F.data == ui.PDF_CB
@@ -584,7 +618,7 @@ class GuestPaymentsController:
     ) -> None:
         title = (
             "📊 <b>Частичный отчёт</b>"
-            if reason in {"timeout", "command"}
+            if reason in {"timeout", "command", "fee_changed"}
             else "📊 <b>Отчёт по оплатам</b>"
         )
         lines = [title]
@@ -602,6 +636,14 @@ class GuestPaymentsController:
                     "",
                     "<i>Сессия прервана командой. "
                     "Подтверждённые оплаты сохранены.</i>",
+                ]
+            )
+        elif reason == "fee_changed":
+            lines.extend(
+                [
+                    "",
+                    "<i>Параметры сбора изменились. Загрузите выписку "
+                    "заново. Подтверждённые оплаты сохранены.</i>",
                 ]
             )
         else:
@@ -645,15 +687,67 @@ class GuestPaymentsController:
     # ------------------------------------------------------------------
     # Menu and lists
     # ------------------------------------------------------------------
-    async def _build_menu(
+    async def _build_collections(
         self, admin_id: int
     ) -> tuple[str, InlineKeyboardMarkup]:
-        fee = self._fee
-        assert fee is not None
-        summary = await asyncio.to_thread(self._payments.summary)
-        unpaid = await asyncio.to_thread(self._payments.count_unpaid_users)
+        stats = await asyncio.to_thread(self._collections.list_collections)
+        can_back = await self._is_admin(int(admin_id))
+        return (
+            ui.collections_text(stats),
+            ui.collections_keyboard(stats, can_back_admin=can_back),
+        )
+
+    async def _render_collections(
+        self,
+        bot: Bot,
+        admin_id: int,
+        session: AdminSession,
+        chat_id: int,
+        *,
+        card: Optional[Card],
+        cleanup_other: bool = False,
+    ) -> Card:
+        text, keyboard = await self._build_collections(admin_id)
+        rendered = await self._render_card(
+            bot,
+            admin_id,
+            card,
+            chat_id,
+            text,
+            keyboard,
+            kind="menu",
+            arm_ttl=True,
+        )
+        session.card = rendered
+        if cleanup_other:
+            await self._cleanup_tracked(
+                bot,
+                admin_id,
+                keep=(rendered.chat_id, rendered.message_id),
+            )
+        return rendered
+
+    async def _build_menu(
+        self, admin_id: int, collection_id: int
+    ) -> Optional[tuple[str, InlineKeyboardMarkup]]:
+        collection = await self._load_collection(collection_id)
+        if collection is None:
+            return None
+        try:
+            fee = await asyncio.to_thread(
+                self._collections.fee_config_for, collection
+            )
+        except Exception:
+            return None
+        summary = await asyncio.to_thread(
+            self._payments.summary, int(collection_id)
+        )
+        unpaid = await asyncio.to_thread(
+            self._payments.count_unpaid_users, int(collection_id)
+        )
         text = ui.menu_text(
             fee,
+            collection_title=collection.title,
             unique_payers=summary.unique_payers,
             totals_minor=summary.totals_minor,
             anonymous_halves=summary.anonymous_halves,
@@ -673,7 +767,29 @@ class GuestPaymentsController:
         card: Optional[Card],
         cleanup_other: bool = False,
     ) -> Card:
-        text, keyboard = await self._build_menu(admin_id)
+        if session.collection_id is None:
+            return await self._render_collections(
+                bot,
+                admin_id,
+                session,
+                chat_id,
+                card=card,
+                cleanup_other=cleanup_other,
+            )
+        menu_data = await self._build_menu(
+            admin_id, int(session.collection_id)
+        )
+        if menu_data is None:
+            session.collection_id = None
+            return await self._render_collections(
+                bot,
+                admin_id,
+                session,
+                chat_id,
+                card=card,
+                cleanup_other=cleanup_other,
+            )
+        text, keyboard = menu_data
         rendered = await self._render_card(
             bot,
             admin_id,
@@ -741,11 +857,12 @@ class GuestPaymentsController:
             )
         session = self._ensure_session(admin_id, chat_id)
         session.token = self._new_token()
+        session.collection_id = None
         session.input_step = None
         session.confirm = None
         session.statement = None
         session.card = None
-        await self._render_menu(
+        await self._render_collections(
             bot,
             admin_id,
             session,
@@ -764,15 +881,24 @@ class GuestPaymentsController:
         card: Optional[Card],
         cleanup_other: bool = False,
     ) -> Card:
+        assert session.collection_id is not None
+        cid = int(session.collection_id)
         total = await asyncio.to_thread(
-            self._payments.count_active_payments
+            self._payments.count_active_payments, cid
         )
         pages = ui.page_count(total)
         page = ui.clamp_page(page, total)
         page_data = await asyncio.to_thread(
             self._workflow.list_paid_page,
+            cid,
             limit=ui.PAGE_SIZE,
             offset=page * ui.PAGE_SIZE,
+        )
+        collection = await self._load_collection(cid)
+        intro = (
+            [f"Сбор: <b>{esc(collection.title)}</b>"]
+            if collection is not None
+            else []
         )
 
         rows_lines: list[str] = []
@@ -830,7 +956,7 @@ class GuestPaymentsController:
             )
         text = ui.list_page_text(
             title="💳 <b>Оплатившие</b>",
-            intro_lines=[f"Всего записей: {total}"],
+            intro_lines=[*intro, f"Всего записей: {total}"],
             rows=rows_lines,
             page=page,
             pages=pages,
@@ -872,15 +998,24 @@ class GuestPaymentsController:
         card: Optional[Card],
         cleanup_other: bool = False,
     ) -> Card:
+        assert session.collection_id is not None
+        cid = int(session.collection_id)
         total = await asyncio.to_thread(
-            self._payments.count_unpaid_users
+            self._payments.count_unpaid_users, cid
         )
         pages = ui.page_count(total)
         page = ui.clamp_page(page, total)
         users = await asyncio.to_thread(
             self._payments.list_unpaid_users,
+            cid,
             limit=ui.PAGE_SIZE,
             offset=page * ui.PAGE_SIZE,
+        )
+        collection = await self._load_collection(cid)
+        intro = (
+            [f"Сбор: <b>{esc(collection.title)}</b>"]
+            if collection is not None
+            else []
         )
         rows_lines: list[str] = []
         start = page * ui.PAGE_SIZE
@@ -898,7 +1033,7 @@ class GuestPaymentsController:
             )
         text = ui.list_page_text(
             title="⏳ <b>Не оплатившие</b>",
-            intro_lines=[f"Всего не оплативших: {total}"],
+            intro_lines=[*intro, f"Всего не оплативших: {total}"],
             rows=rows_lines,
             page=page,
             pages=pages,
@@ -951,16 +1086,6 @@ class GuestPaymentsController:
         ):
             await safe_answer(cb, ui.NOT_ADMIN_TEXT, show_alert=True)
             return False
-        if self._fee is None:
-            await safe_answer(cb, ui.UNAVAILABLE_TEXT, show_alert=True)
-            if delete_unavailable_card:
-                await delete_tracked_message(
-                    bot,
-                    self._payments,
-                    msg.chat.id,
-                    msg.message_id,
-                )
-            return False
         return True
 
     async def _guard_message_admin(self, message: Message) -> bool:
@@ -996,21 +1121,6 @@ class GuestPaymentsController:
             return
         admin_id = int(message.from_user.id)
         chat_id = int(message.chat.id)
-        if self._fee is None:
-            await self._cleanup_tracked(bot, admin_id)
-            await track_and_delete_message(
-                bot,
-                self._payments,
-                admin_id=admin_id,
-                chat_id=chat_id,
-                message_id=int(message.message_id),
-                kind="input",
-            )
-            await _safe_clear_state(state)
-            await self._send_notice(
-                bot, admin_id, chat_id, ui.UNAVAILABLE_TEXT
-            )
-            return
         await self._open_fresh_menu(
             bot,
             admin_id,
@@ -1037,7 +1147,8 @@ class GuestPaymentsController:
         ):
             await _safe_clear_state(state)
             return
-        if self._fee is None:
+        fee = await self._session_fee(session)
+        if fee is None:
             self._timers.cancel(input_step.timer_key)
             await track_and_delete_message(
                 bot,
@@ -1049,7 +1160,7 @@ class GuestPaymentsController:
             )
             await self._reset_flow(bot, admin_id, session, state)
             await self._send_notice(
-                bot, admin_id, chat_id, ui.UNAVAILABLE_TEXT
+                bot, admin_id, chat_id, ui.COLLECTION_UNAVAILABLE_TEXT
             )
             return
         self._timers.cancel(input_step.timer_key)
@@ -1130,8 +1241,9 @@ class GuestPaymentsController:
         try:
             statement = await asyncio.to_thread(
                 self._workflow.prepare_statement_pdf,
+                int(session.collection_id or 0),
                 data,
-                self._fee,
+                fee,
                 parser=parse_statement_pdf,
             )
         except Exception:
@@ -1305,15 +1417,22 @@ class GuestPaymentsController:
             kind="input",
         )
         self._timers.cancel(input_step.timer_key)
-        if self._fee is None:
+        fee = await self._session_fee(session)
+        if fee is None or session.collection_id is None:
             await self._reset_flow(bot, admin_id, session, state)
             await self._send_notice(
-                bot, admin_id, chat_id, ui.UNAVAILABLE_TEXT
+                bot, admin_id, chat_id, ui.COLLECTION_UNAVAILABLE_TEXT
             )
             return
+        collection = await self._load_collection(session.collection_id)
+        collection_title = (
+            collection.title if collection is not None else None
+        )
         query_text = (message.text or "").strip()
         lookup = await asyncio.to_thread(
-            self._workflow.find_candidate, query_text
+            self._workflow.find_candidate,
+            int(session.collection_id),
+            query_text,
         )
         if lookup.status == "not_found" or lookup.candidate is None:
             await self._edit_prompt(
@@ -1322,8 +1441,9 @@ class GuestPaymentsController:
                 session,
                 input_step,
                 ui.manual_prompt_text(
-                    self._fee,
+                    fee,
                     notice="Совпадений нет. Можно повторить ввод.",
+                    collection_title=collection_title,
                 ),
             )
             self._rearm_input_timer(
@@ -1331,6 +1451,25 @@ class GuestPaymentsController:
             )
             return
         candidate = lookup.candidate
+        if lookup.status == "not_participant":
+            await self._edit_prompt(
+                bot,
+                admin_id,
+                session,
+                input_step,
+                ui.manual_prompt_text(
+                    fee,
+                    notice=(
+                        f"{ui.format_user_label(candidate)} — не участник "
+                        "сбора. Введите другое имя."
+                    ),
+                    collection_title=collection_title,
+                ),
+            )
+            self._rearm_input_timer(
+                bot, admin_id, session, input_step, state
+            )
+            return
         if lookup.status == "already_paid":
             await self._edit_prompt(
                 bot,
@@ -1338,11 +1477,12 @@ class GuestPaymentsController:
                 session,
                 input_step,
                 ui.manual_prompt_text(
-                    self._fee,
+                    fee,
                     notice=(
                         f"{ui.format_user_label(candidate)} уже оплатил. "
                         "Введите другое имя."
                     ),
+                    collection_title=collection_title,
                 ),
             )
             self._rearm_input_timer(
@@ -1355,7 +1495,7 @@ class GuestPaymentsController:
         text = ui.manual_confirm_text(
             candidate_label=ui.format_user_label(candidate),
             query_text=query_text,
-            fee=self._fee,
+            fee=fee,
         )
         card = await self._send_tracked_card(
             bot,
@@ -1374,6 +1514,7 @@ class GuestPaymentsController:
             card=card,
             candidate=candidate,
             query_text=query_text,
+            collection_id=session.collection_id,
         )
         await state.set_state(GuestPaymentsStates.waiting_confirm)
         await state.set_data(
@@ -1421,15 +1562,21 @@ class GuestPaymentsController:
             kind="input",
         )
         self._timers.cancel(input_step.timer_key)
-        if self._fee is None:
+        fee = statement.fee or await self._session_fee(session)
+        if fee is None:
             await self._reset_flow(bot, admin_id, session, state)
             await self._send_notice(
-                bot, admin_id, chat_id, ui.UNAVAILABLE_TEXT
+                bot, admin_id, chat_id, ui.COLLECTION_UNAVAILABLE_TEXT
             )
             return
+        collection_id = (
+            statement.collection_id
+            or int(session.collection_id or 0)
+        )
         query_text = (message.text or "").strip()
         lookup = await asyncio.to_thread(
             self._workflow.find_second_candidate,
+            collection_id,
             query_text,
             row.candidate.user_id,
         )
@@ -1442,7 +1589,7 @@ class GuestPaymentsController:
                 session,
                 input_step,
                 ui.second_prompt_text(
-                    self._fee,
+                    fee,
                     first_label=first_label,
                     amount_text=amount_text,
                     notice="Совпадений нет. Можно повторить ввод.",
@@ -1456,6 +1603,30 @@ class GuestPaymentsController:
             )
             return
         candidate = lookup.candidate
+        if lookup.status == "not_participant":
+            await self._edit_prompt(
+                bot,
+                admin_id,
+                session,
+                input_step,
+                ui.second_prompt_text(
+                    fee,
+                    first_label=first_label,
+                    amount_text=amount_text,
+                    notice=(
+                        f"{ui.format_user_label(candidate)} — не участник "
+                        "сбора. Укажите другого участника или пропустите "
+                        "шаг."
+                    ),
+                ),
+                ui.second_prompt_keyboard(
+                    session.token, row.row_index
+                ),
+            )
+            self._rearm_input_timer(
+                bot, admin_id, session, input_step, state
+            )
+            return
         if lookup.status == "same_as_first":
             await self._edit_prompt(
                 bot,
@@ -1463,7 +1634,7 @@ class GuestPaymentsController:
                 session,
                 input_step,
                 ui.second_prompt_text(
-                    self._fee,
+                    fee,
                     first_label=first_label,
                     amount_text=amount_text,
                     notice=(
@@ -1486,7 +1657,7 @@ class GuestPaymentsController:
                 session,
                 input_step,
                 ui.second_prompt_text(
-                    self._fee,
+                    fee,
                     first_label=first_label,
                     amount_text=amount_text,
                     notice=(
@@ -1507,7 +1678,7 @@ class GuestPaymentsController:
         row_key = f"s{row.row_index}"
         text = ui.second_confirm_text(
             candidate_label=ui.format_user_label(candidate),
-            fee=self._fee,
+            fee=fee,
             amount_text=amount_text,
             first_label=first_label,
         )
@@ -1529,6 +1700,7 @@ class GuestPaymentsController:
             row=row,
             candidate=candidate,
             payment_id=statement.current_payment_id,
+            collection_id=collection_id,
         )
         await state.set_state(GuestPaymentsStates.waiting_confirm)
         await state.set_data(
@@ -1553,11 +1725,26 @@ class GuestPaymentsController:
         if session is None or session.statement is None:
             return
         statement = session.statement
-        assert self._fee is not None
+        collection_id = (
+            statement.collection_id or int(session.collection_id or 0)
+        )
+        current_fee = await self._collection_fee(collection_id)
+        fee = statement.fee or current_fee
+        if collection_id <= 0 or current_fee is None or fee is None:
+            await self._reset_flow(bot, admin_id, session, state)
+            await self._send_notice(
+                bot,
+                admin_id,
+                session.chat_id or admin_id,
+                ui.COLLECTION_UNAVAILABLE_TEXT,
+            )
+            return
         while statement.next_index < len(statement.rows):
             row = statement.rows[statement.next_index]
             if await asyncio.to_thread(
-                self._payments.has_paid, row.candidate.user_id
+                self._payments.has_paid,
+                collection_id,
+                row.candidate.user_id,
             ):
                 statement.outcomes.append(
                     RowOutcome(
@@ -1568,6 +1755,7 @@ class GuestPaymentsController:
                         amount=row.entry.amount,
                         guests_covered=row.guests_covered,
                         details=row.entry.details_raw,
+                        collection_id=collection_id,
                     )
                 )
                 statement.next_index += 1
@@ -1579,7 +1767,7 @@ class GuestPaymentsController:
             text = ui.pdf_confirm_text(
                 candidate_label=ui.format_user_label(row.candidate),
                 entry_amount_text=ui.format_money(row.entry.amount),
-                fee=self._fee,
+                fee=fee,
                 guests_covered=row.guests_covered,
                 details_raw=row.entry.details_raw,
                 date_text=row.entry.date,
@@ -1600,6 +1788,7 @@ class GuestPaymentsController:
                 timer_key=timer_key,
                 card=card,
                 row=row,
+                collection_id=collection_id,
             )
             await state.set_state(GuestPaymentsStates.waiting_confirm)
             await state.set_data(
@@ -1676,10 +1865,21 @@ class GuestPaymentsController:
         session: AdminSession,
         row: PendingRow,
     ) -> None:
-        assert self._fee is not None
+        statement = session.statement
+        fee = statement.fee if statement is not None else None
+        if fee is None:
+            fee = await self._session_fee(session)
+        if fee is None:
+            await self._send_notice(
+                bot,
+                admin_id,
+                session.chat_id or admin_id,
+                ui.COLLECTION_UNAVAILABLE_TEXT,
+            )
+            return
         step_token = self._new_token()
         text = ui.second_prompt_text(
-            self._fee,
+            fee,
             first_label=ui.format_user_label(row.candidate),
             amount_text=ui.format_money(row.entry.amount),
         )
@@ -1853,14 +2053,29 @@ class GuestPaymentsController:
             await self._cancel_flow_keep_card(
                 bot, admin_id, session, state
             )
-            await self._render_menu(
-                bot,
-                admin_id,
-                session,
-                chat_id,
-                card=card,
-                cleanup_other=True,
-            )
+            if (
+                session.collection_id is not None
+                and await self._collection_fee(session.collection_id)
+                is not None
+            ):
+                await self._render_menu(
+                    bot,
+                    admin_id,
+                    session,
+                    chat_id,
+                    card=card,
+                    cleanup_other=True,
+                )
+            else:
+                session.collection_id = None
+                await self._render_collections(
+                    bot,
+                    admin_id,
+                    session,
+                    chat_id,
+                    card=card,
+                    cleanup_other=True,
+                )
             await safe_answer(cb)
             return
         await self._open_fresh_menu(
@@ -1869,6 +2084,94 @@ class GuestPaymentsController:
             chat_id,
             state=state,
             edit_card=card,
+        )
+        await safe_answer(cb)
+
+    async def _on_collections_callback(
+        self, cb: CallbackQuery, state: FSMContext, bot: Bot
+    ) -> None:
+        if not await self._guard_callback(
+            cb, bot=bot, delete_unavailable_card=True
+        ):
+            return
+        if cb.message is None or cb.from_user is None:
+            return
+        admin_id = int(cb.from_user.id)
+        chat_id = int(cb.message.chat.id)
+        card = Card.from_message(bot, cb.message)
+        session = self._sessions.get(admin_id)
+        if (
+            session is None
+            or session.card is None
+            or session.card.chat_id != card.chat_id
+            or session.card.message_id != card.message_id
+        ):
+            await self._answer_stale_and_delete(cb, bot)
+            return
+        await self._cancel_flow_keep_card(bot, admin_id, session, state)
+        session.collection_id = None
+        await self._render_collections(
+            bot,
+            admin_id,
+            session,
+            chat_id,
+            card=card,
+            cleanup_other=True,
+        )
+        await safe_answer(cb)
+
+    async def _on_collection_select(
+        self, cb: CallbackQuery, state: FSMContext, bot: Bot
+    ) -> None:
+        if not await self._guard_callback(
+            cb, bot=bot, delete_unavailable_card=True
+        ):
+            return
+        if cb.message is None or cb.from_user is None:
+            return
+        admin_id = int(cb.from_user.id)
+        chat_id = int(cb.message.chat.id)
+        card = Card.from_message(bot, cb.message)
+        raw = (cb.data or "")[len(ui.COLLECTION_PREFIX) :]
+        try:
+            collection_id = int(raw)
+        except ValueError:
+            await self._answer_stale_and_delete(cb, bot)
+            return
+        session = self._sessions.get(admin_id)
+        if (
+            session is None
+            or session.card is None
+            or session.card.chat_id != card.chat_id
+            or session.card.message_id != card.message_id
+        ):
+            await self._answer_stale_and_delete(cb, bot)
+            return
+        collection = await self._load_collection(collection_id)
+        fee = await self._collection_fee(collection_id)
+        if collection is None or fee is None:
+            await safe_answer(
+                cb, ui.COLLECTION_UNAVAILABLE_TEXT, show_alert=True
+            )
+            session.card = None
+            await self._render_collections(
+                bot,
+                admin_id,
+                session,
+                chat_id,
+                card=card,
+                cleanup_other=True,
+            )
+            return
+        await self._cancel_flow_keep_card(bot, admin_id, session, state)
+        session.collection_id = collection_id
+        await self._render_menu(
+            bot,
+            admin_id,
+            session,
+            chat_id,
+            card=card,
+            cleanup_other=True,
         )
         await safe_answer(cb)
 
@@ -1911,13 +2214,23 @@ class GuestPaymentsController:
         ):
             await self._answer_stale_and_delete(cb, bot)
             return
-        assert self._fee is not None
+        fee = await self._session_fee(session)
+        collection = await self._load_collection(session.collection_id)
+        if fee is None or collection is None:
+            await safe_answer(
+                cb, ui.COLLECTION_UNAVAILABLE_TEXT, show_alert=True
+            )
+            return
         self._timers.cancel((admin_id, "ttl", card.message_id))
         session.token = self._new_token()
         text = (
-            ui.pdf_prompt_text(self._fee)
+            ui.pdf_prompt_text(
+                fee, collection_title=collection.title
+            )
             if kind == "pdf"
-            else ui.manual_prompt_text(self._fee)
+            else ui.manual_prompt_text(
+                fee, collection_title=collection.title
+            )
         )
         if await card.edit(text, reply_markup=None):
             session.card = card
@@ -2000,6 +2313,11 @@ class GuestPaymentsController:
             await self._answer_stale_and_delete(cb, bot)
             return
         session.chat_id = chat_id
+        if await self._session_fee(session) is None:
+            await safe_answer(
+                cb, ui.COLLECTION_UNAVAILABLE_TEXT, show_alert=True
+            )
+            return
         if session.confirm is not None:
             self._timers.cancel(session.confirm.timer_key)
             if session.confirm.card is not None:
@@ -2054,6 +2372,11 @@ class GuestPaymentsController:
             or session.card.message_id != card.message_id
         ):
             await self._answer_stale_and_delete(cb, bot)
+            return
+        if await self._session_fee(session) is None:
+            await safe_answer(
+                cb, ui.COLLECTION_UNAVAILABLE_TEXT, show_alert=True
+            )
             return
         raw = (cb.data or "")[len(ui.CXL_PREFIX) :]
         parts = raw.split(":")
@@ -2133,6 +2456,7 @@ class GuestPaymentsController:
             card=confirm_card,
             payment_id=payment_id,
             page=page,
+            collection_id=session.collection_id,
         )
         await state.set_state(GuestPaymentsStates.waiting_confirm)
         await state.set_data(
@@ -2203,6 +2527,11 @@ class GuestPaymentsController:
             await self._answer_stale_and_delete(cb, bot)
             return
         assert session is not None and pending is not None
+        if await self._session_fee(session) is None:
+            await safe_answer(
+                cb, ui.COLLECTION_UNAVAILABLE_TEXT, show_alert=True
+            )
+            return
         self._timers.cancel(pending.timer_key)
         confirm_card = pending.card or card
         session.confirm = None
@@ -2324,26 +2653,60 @@ class GuestPaymentsController:
     ) -> Optional[str]:
         row = pending.row
         statement = session.statement
-        if (
-            row is None
-            or statement is None
-            or (self._fee is None)
-        ):
+        if row is None or statement is None:
             await _safe_clear_state(state)
             return None
-        assert self._fee is not None
         statement.current_row = row
         statement.current_row_index = row.row_index
         statement.next_index += 1
         await _safe_clear_state(state)
+        collection_id = (
+            statement.collection_id or int(session.collection_id or 0)
+        )
+        current_fee = await self._collection_fee(collection_id)
+        if collection_id <= 0 or current_fee is None:
+            await self._reset_flow(bot, admin_id, session, state)
+            await self._send_notice(
+                bot,
+                admin_id,
+                session.chat_id or admin_id,
+                ui.COLLECTION_UNAVAILABLE_TEXT,
+            )
+            return ui.COLLECTION_UNAVAILABLE_TEXT
         if choice == "y":
             try:
                 result = await asyncio.to_thread(
                     self._workflow.confirm_statement_row,
+                    collection_id,
                     row,
-                    self._fee,
+                    statement.fee,
                     actor_id=admin_id,
                 )
+            except ServiceError as exc:
+                if exc.status_code == 409 and "изменились" in str(
+                    exc.detail
+                ):
+                    await self._handle_fee_changed(
+                        bot, admin_id, state, session
+                    )
+                    return "Параметры сбора изменились"
+                self._log.exception(
+                    "Failed to record guest payment admin_id=%s", admin_id
+                )
+                statement.outcomes.append(
+                    RowOutcome(
+                        row_index=row.row_index,
+                        status="error",
+                        reason="ошибка сохранения",
+                        candidate=row.candidate,
+                        amount=row.entry.amount,
+                        guests_covered=row.guests_covered,
+                        details=row.entry.details_raw,
+                        collection_id=collection_id,
+                    )
+                )
+                await self._show_next_pdf_row(bot, admin_id, state)
+                return "Ошибка сохранения"
             except Exception:
                 self._log.exception(
                     "Failed to record guest payment admin_id=%s", admin_id
@@ -2357,6 +2720,7 @@ class GuestPaymentsController:
                         amount=row.entry.amount,
                         guests_covered=row.guests_covered,
                         details=row.entry.details_raw,
+                        collection_id=collection_id,
                     )
                 )
                 await self._show_next_pdf_row(bot, admin_id, state)
@@ -2374,6 +2738,7 @@ class GuestPaymentsController:
                         guests_covered=row.guests_covered,
                         payment_id=payment_id,
                         details=row.entry.details_raw,
+                        collection_id=collection_id,
                     )
                 )
                 if row.guests_covered == 2:
@@ -2392,6 +2757,7 @@ class GuestPaymentsController:
                         amount=row.entry.amount,
                         guests_covered=row.guests_covered,
                         details=row.entry.details_raw,
+                        collection_id=collection_id,
                     )
                 )
         else:
@@ -2405,10 +2771,43 @@ class GuestPaymentsController:
                     amount=row.entry.amount,
                     guests_covered=row.guests_covered,
                     details=row.entry.details_raw,
+                    collection_id=collection_id,
                 )
             )
         await self._show_next_pdf_row(bot, admin_id, state)
         return answer_text
+
+    async def _handle_fee_changed(
+        self,
+        bot: Bot,
+        admin_id: int,
+        state: FSMContext,
+        session: AdminSession,
+    ) -> None:
+        chat_id = session.chat_id or admin_id
+        await self._abort_session(
+            bot,
+            admin_id,
+            reason="fee_changed",
+            state=state,
+            send_partial=True,
+            delete_cards=True,
+        )
+        await self._send_notice(
+            bot, admin_id, chat_id, ui.FEE_CHANGED_TEXT
+        )
+        if (
+            session.collection_id is not None
+            and await self._collection_fee(session.collection_id)
+            is not None
+        ):
+            await self._render_menu(
+                bot,
+                admin_id,
+                session,
+                chat_id,
+                card=None,
+            )
 
     async def _process_manual_confirm(
         self,
@@ -2419,29 +2818,46 @@ class GuestPaymentsController:
         pending: PendingConfirm,
         choice: str,
     ) -> str:
-        assert self._fee is not None
         candidate = pending.candidate
         chat_id = session.chat_id or admin_id
+        collection_id = (
+            pending.collection_id or session.collection_id
+        )
         result_text = "Пропущено"
         if choice == "y" and candidate is not None:
-            try:
-                result = await asyncio.to_thread(
-                    self._workflow.confirm_manual_payment,
-                    pending.query_text,
-                    candidate,
-                    self._fee,
-                    actor_id=admin_id,
-                )
-                result_text = (
-                    "Сохранено"
-                    if result.status == "created"
-                    else "Уже оплатил"
-                )
-            except Exception:
-                self._log.exception(
-                    "Failed to record manual payment admin_id=%s", admin_id
-                )
-                result_text = "Ошибка сохранения"
+            fee = await self._collection_fee(collection_id)
+            if collection_id is None or fee is None:
+                result_text = ui.COLLECTION_UNAVAILABLE_TEXT
+            else:
+                try:
+                    result = await asyncio.to_thread(
+                        self._workflow.confirm_manual_payment,
+                        int(collection_id),
+                        pending.query_text,
+                        candidate,
+                        fee,
+                        actor_id=admin_id,
+                    )
+                    result_text = (
+                        "Сохранено"
+                        if result.status == "created"
+                        else "Уже оплатил"
+                    )
+                except ServiceError as exc:
+                    if exc.status_code in {409, 422}:
+                        result_text = str(exc.detail)
+                    else:
+                        self._log.exception(
+                            "Failed to record manual payment admin_id=%s",
+                            admin_id,
+                        )
+                        result_text = "Ошибка сохранения"
+                except Exception:
+                    self._log.exception(
+                        "Failed to record manual payment admin_id=%s",
+                        admin_id,
+                    )
+                    result_text = "Ошибка сохранения"
         session.confirm = None
         session.input_step = None
         session.statement = None
@@ -2470,6 +2886,7 @@ class GuestPaymentsController:
         statement = session.statement
         payment_id = pending.payment_id
         candidate = pending.candidate
+        status = "error"
         if choice == "y" and candidate is not None and payment_id is not None:
             try:
                 result = await asyncio.to_thread(
@@ -2500,7 +2917,11 @@ class GuestPaymentsController:
         session.card = None
         await _safe_clear_state(state)
         await self._show_next_pdf_row(bot, admin_id, state)
-        return "Пропущено" if choice != "y" else "Готово"
+        if choice != "y":
+            return "Пропущено"
+        if status == "not_participant":
+            return "Не участник сбора"
+        return "Готово"
 
     async def _on_second_skip(
         self, cb: CallbackQuery, state: FSMContext, bot: Bot

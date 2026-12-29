@@ -295,8 +295,6 @@ def _is_excluded(user: Any, exclude_ids: set[int]) -> bool:
         uid = int(getattr(user, "id"))
     except (TypeError, ValueError):
         return True
-    if bool(getattr(user, "is_admin", False)):
-        return True
     return uid in exclude_ids
 
 
