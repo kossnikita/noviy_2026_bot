@@ -230,7 +230,7 @@ class GuestPaymentService:
         return self.db.run_tx(_impl, keys=tuple(keys), retries=4)
 
     def cancel_payment(
-        self, payment_id: int, admin_id: int
+        self, payment_id: int, admin_id: Optional[int]
     ) -> Optional[GuestPayment]:
         pid = int(payment_id)
 
@@ -251,7 +251,9 @@ class GuestPaymentService:
             if payment is None or payment.cancelled_at is not None:
                 return None
             payment.cancelled_at = utcnow()
-            payment.cancelled_by = int(admin_id)
+            payment.cancelled_by = (
+                int(admin_id) if admin_id is not None else None
+            )
             s.flush()
             return payment
 

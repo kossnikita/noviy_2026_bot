@@ -6,9 +6,11 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 from api.auth import register_middlewares
+from api.api_tokens import router as api_tokens_router
 from api.blacklist import router as blacklist_router
 from api.chats import router as chats_router
 from api.errors import register_error_handlers
+from api.finance import router as finance_router
 from api.health import router as health_router
 from api.lifespan import create_lifespan
 from api.miniapp_api import router as miniapp_router
@@ -66,6 +68,8 @@ def create_app(
     app.include_router(blacklist_router)
     app.include_router(settings_router)
     app.include_router(tracks_router)
+    app.include_router(finance_router)
+    app.include_router(api_tokens_router)
     app.include_router(miniapp_router)
     app.include_router(ws_player_router)
     app.include_router(ws_td_router)

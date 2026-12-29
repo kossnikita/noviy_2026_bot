@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from api.deps import ServicesDep
 from api.schemas import PhotoCreate, PhotoOut
@@ -52,3 +52,13 @@ def list_photos(
 def get_photo(photo_id: int, services: ServicesDep) -> PhotoOut:
     row = services.photos.get_photo(int(photo_id))
     return PhotoOut.model_validate(row)
+
+
+@router.delete("/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_photo(photo_id: int, services: ServicesDep) -> None:
+    removed = services.td.remove_media_by_id(
+        int(photo_id), {"name": "api"}
+    )
+    if removed is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return None

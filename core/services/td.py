@@ -497,6 +497,38 @@ class TdService:
             self._notify()
         return [self._row_to_message(row) for row in rows]
 
+    def remove_media_by_id(
+        self,
+        photo_id: int,
+        by: Mapping[str, Any],
+    ) -> Optional[dict[str, Any]]:
+        """Soft-delete a photo by DB id.
+
+        Returns the ``media.removed`` event message, ``{}`` when the photo
+        was removed but has no ``public_id`` (no event emitted), or ``None``
+        when the photo is missing or already removed.
+        """
+
+        def _impl(s: Session) -> tuple[bool, Optional[TdEvent]]:
+            photo = s.get(Photo, int(photo_id))
+            if photo is None or photo.removed_at is not None:
+                return False, None
+            if not photo.public_id:
+                photo.removed_at = utcnow()
+                photo.removed_reason = "api"
+                return True, None
+            event = self._remove_photo_in_tx(s, photo, "api", by)
+            return True, event
+
+        removed, row = self.db.run_tx(
+            _impl, keys=(LockKey.TD_EVENTS.value,), retries=4
+        )
+        if not removed:
+            return None
+        if row is not None:
+            self._notify()
+        return self._row_to_message(row) if row is not None else {}
+
     def ban_author(
         self, username: str, by: Mapping[str, Any]
     ) -> BanResult:

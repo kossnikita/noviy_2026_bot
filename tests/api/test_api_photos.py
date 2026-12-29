@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from core.db import create_db
-from core.models import ApiToken, Base
+from core.models import ApiToken, Base, Photo
 
 
 def _client() -> TestClient:
@@ -74,3 +74,70 @@ def test_photos_list_after_id_cursor():
     items = r2.json()
     got_ids = [int(x["id"]) for x in items]
     assert got_ids == [i for i in ids if i > after]
+
+
+def test_photos_delete_soft_removes_and_emits_event():
+    c = _client()
+    with c.app.state.db.session() as s:
+        row = Photo(
+            name="m_del.jpg",
+            url="/media/m_del.jpg",
+            added_by=1,
+            public_id="m_del",
+            media_type="photo",
+        )
+        s.add(row)
+        s.commit()
+        photo_id = int(row.id)
+
+    r = c.get(f"/photos/{photo_id}")
+    assert r.status_code == 200
+    assert r.json()["removed_at"] is None
+
+    r = c.delete(f"/photos/{photo_id}")
+    assert r.status_code == 204
+    assert r.content == b""
+
+    with c.app.state.db.session() as s:
+        row = s.get(Photo, photo_id)
+        assert row.removed_at is not None
+        assert row.removed_reason == "api"
+
+    events = c.app.state.services.td.list_events_after(0)
+    removed = [e for e in events if e["type"] == "media.removed"]
+    assert len(removed) == 1
+    assert removed[0]["data"] == {
+        "id": "m_del",
+        "reason": "api",
+        "by": {"tg_id": 0, "name": "api"},
+    }
+
+    r = c.delete(f"/photos/{photo_id}")
+    assert r.status_code == 404
+
+    r = c.delete("/photos/999")
+    assert r.status_code == 404
+
+
+def test_photos_delete_without_public_id():
+    c = _client()
+    r = c.post(
+        "/photos",
+        json={"name": "plain.jpg", "url": "/img/plain.jpg", "added_by": 1},
+    )
+    assert r.status_code == 201
+    photo_id = int(r.json()["id"])
+
+    r = c.delete(f"/photos/{photo_id}")
+    assert r.status_code == 204
+
+    with c.app.state.db.session() as s:
+        row = s.get(Photo, photo_id)
+        assert row.removed_at is not None
+        assert row.removed_reason == "api"
+
+    events = c.app.state.services.td.list_events_after(0)
+    assert [e for e in events if e["type"] == "media.removed"] == []
+
+    r = c.delete(f"/photos/{photo_id}")
+    assert r.status_code == 404

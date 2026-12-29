@@ -325,6 +325,89 @@ Upsert (создаёт или обновляет).
 - `204` успешное удаление
 - `404` если трек не найден
 
+## Photos
+
+Модель `PhotoOut` содержит `id`, `name`, `url`, `added_by`, `added_at`, метаданные медиа (`media_type`, `width`, `height`, `duration`, `file_size`, `sha256`, ...), `public_id`, `tags`, `person`, `removed_at`, `removed_reason`.
+
+### `GET /photos`
+
+Параметры: `limit` (default 100), `offset`, `after_id` (курсор по возрастанию `id`).
+
+Ответ: массив `PhotoOut`, новые сверху (при `after_id` — по возрастанию).
+
+### `GET /photos/{photo_id}`
+
+- `404` если фото не найдено
+
+Ответ: `PhotoOut`.
+
+### `POST /photos`
+
+Тело (`PhotoCreate`):
+```json
+{"name": "a.jpg", "url": "/img/a.jpg", "added_by": 123}
+```
+
+- `201` создано
+- `409` если `name` уже существует
+
+Ответ: `PhotoOut`.
+
+### `POST /photos/upload`
+
+Multipart: `file` + `added_by` (form). Сохраняет файл в `PHOTOS_DIR`.
+
+- `201` создано
+
+Ответ: `PhotoOut`.
+
+### `DELETE /photos/{photo_id}`
+
+Soft-delete: выставляет `removed_at`/`removed_reason="api"`; при наличии `public_id` дополнительно публикует событие `media.removed` в журнал TouchDesigner.
+
+- `204` успешное удаление
+- `404` если фото нет или уже удалено
+
+## Finance
+
+Зеркало финансовых маршрутов Mini App (`/miniapp/finance/*`) для машинных клиентов: те же пути без префикса `/miniapp`, те же схемы и коды ошибок. Аутентификация — `BOT_API_TOKEN`. Аудит-поля `created_by`/`cancelled_by` заполняются `null` (контекст администратора отсутствует).
+
+Коллекции:
+- `GET /finance/collections` — список сборов со статистикой.
+- `POST /finance/collections` — `{title, fee_amount, currency, tolerance_percent, reminders_enabled?}`; `201` с карточкой сбора; ошибки валидации → `422`.
+- `GET /finance/collections/{id}` — карточка сбора; нет сбора → `404`.
+- `PATCH /finance/collections/{id}` — `{title?, fee_amount?, tolerance_percent?, reminders_enabled?}`; смена валюты запрещена (`422`); пустое тело или `null` в обязательных полях → `422`.
+
+Участники сбора:
+- `GET /finance/collections/{id}/participants?q=&limit=&offset=` — `{items, total}`, элементы содержат поля `UserOut` и `paid: bool`.
+- `POST /finance/collections/{id}/participants` `{user_id}` — идемпотентно добавляет участника; нет пользователя/сбора → `404`.
+- `DELETE /finance/collections/{id}/participants/{user_id}` — идемпотентно удаляет; активная оплата → `409`; `204`.
+- `POST /finance/collections/{id}/participants/copy-from/{source_collection_id}` — идемпотентно копирует недостающих участников; `source == target` → `422`; нет источника → `404`; возвращает `{added}`.
+
+Scoped-финансы сбора:
+- `GET /finance/collections/{id}/summary` — сводка сбора.
+- `POST /finance/collections/{id}/manual/lookup` `{query}` — поиск среди участников сбора; `{status, candidate, reason}`.
+- `POST /finance/collections/{id}/manual/payments` `{query, user_id}` — создаёт оплату 1×; `{status, payment}`; не найден среди участников → `404`, несовпадение `user_id` → `409`.
+- `POST /finance/collections/{id}/statements/analyze` (multipart `file`) — PDF до 20 МиБ; возвращает `{rows, errors}`.
+- `POST /finance/collections/{id}/statements/confirm` `{user_id, amount_minor, currency, guests_covered, details}` — подтверждает строку; не участник → `409`; повтор возвращает `already_paid`.
+- `GET /finance/collections/{id}/payments?limit=&offset=` — активные оплаты сбора.
+- `GET /finance/collections/{id}/unpaid?limit=&offset=` — участники без активной оплаты.
+- `POST /finance/collections/{id}/unpaid/{user_id}/pay` — ручной перевод 1×; повтор возвращает `already_paid`, не участник — `409`, нет пользователя — `404`.
+
+Оплаты по глобальному `payment_id`:
+- `GET /finance/payments/{id}` — карточка активной оплаты.
+- `POST /finance/payments/{id}/second-user/lookup` `{query}` — поиск второго участника среди участников сбора оплаты.
+- `POST /finance/payments/{id}/second-user` `{user_id}` — назначение второго участника; не участник сбора → `409`.
+- `POST /finance/payments/{id}/cancel` — отмена оплаты (`cancelled_by = null`).
+
+## API tokens
+
+Зеркало `/miniapp/api-tokens` для машинных клиентов (аутентификация — `BOT_API_TOKEN`).
+
+- `GET /api-tokens` — `{items, total}`; элементы `{id, name, created_at, is_protected}`, новые сверху. Сырой токен и хеш в ответ не входят.
+- `POST /api-tokens` `{name, token_hash}` — создать токен. `name` 1–100 символов, уникально после trim, префикс `env:` зарезервирован; `token_hash` — строго 64 lowercase hex-символа. `201` с `{id, name, created_at, is_protected}`; невалидные поля → `422`, дубликат имени или хеша → `409`.
+- `DELETE /api-tokens/{token_id}` — `204`. Нет токена → `404`; хеш совпадает с текущим `BOT_API_TOKEN` → `409`.
+
 ## Admin Mini App
 
 Маршруты Mini App доступны по префиксу `/miniapp` (снаружи через nginx: `/api/miniapp/...`) и **не используют** `BOT_API_TOKEN`. Аутентификация — заголовок `X-Telegram-Init-Data` с сырой строкой `Telegram.WebApp.initData`:

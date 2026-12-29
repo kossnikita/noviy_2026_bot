@@ -369,7 +369,7 @@ class GuestPaymentsWorkflowService:
         currency: str,
         guests_covered: int,
         details: Optional[str],
-        actor_id: int,
+        actor_id: Optional[int],
     ) -> GuestPaymentRecordResult:
         cid = int(collection_id)
         fee = self.collections.get_fee_config(cid)
@@ -404,7 +404,7 @@ class GuestPaymentsWorkflowService:
         collection_id: int,
         *,
         user_id: int,
-        actor_id: int,
+        actor_id: Optional[int],
         payer_details: Optional[str] = None,
         fee: Optional[FeeConfig] = None,
     ) -> GuestPaymentRecordResult:
@@ -428,7 +428,7 @@ class GuestPaymentsWorkflowService:
         candidate: Candidate,
         fee: Optional[FeeConfig] = None,
         *,
-        actor_id: int,
+        actor_id: Optional[int],
     ) -> GuestPaymentRecordResult:
         return self.confirm_manual_user_payment(
             collection_id,

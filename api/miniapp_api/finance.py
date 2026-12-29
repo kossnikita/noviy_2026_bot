@@ -1,26 +1,31 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
 from api.deps import ServicesDep
-from api.miniapp_api.common import (
-    candidate_out,
+from api.finance_common import (
+    _action_out,
+    _active_view_or_404,
+    _lookup_out,
+    _participant_out,
+    _raise_attach_error,
+    _require_collection_or_404,
+    _require_second_slot,
+    _view_out,
+    analyze_statement_pdf,
     collection_out,
-    payment_out,
-    payment_view_out,
-    require_admin,
     require_collection_fee,
+    validated_collection_updates,
 )
+from api.miniapp_api.common import require_admin
 from api.schemas import (
     MiniAppCandidateLookupOut,
     MiniAppCollectionCopyOut,
     MiniAppCollectionCreate,
     MiniAppCollectionOut,
     MiniAppCollectionParticipantCreate,
-    MiniAppCollectionParticipantOut,
     MiniAppCollectionParticipantPage,
     MiniAppCollectionPatch,
     MiniAppCollectionSummaryOut,
@@ -32,136 +37,13 @@ from api.schemas import (
     MiniAppSecondUserAttachRequest,
     MiniAppStatementAnalysisOut,
     MiniAppStatementConfirmRequest,
-    MiniAppStatementRowOut,
     MiniAppUnpaidPage,
     UserOut,
 )
-from core.context import Services
-from core.services import CollectionParticipantView
-from core.services.guest_payments.fee import (
-    FeeConfig,
-    format_decimal_plain,
-)
-from core.services.guest_payments.statement import (
-    MAX_PDF_BYTES,
-    has_pdf_magic,
-    validate_pdf_metadata,
-)
-from core.services.guest_payments.workflow import (
-    CandidateLookup,
-    PaidPaymentView,
-)
+from core.services.guest_payments.fee import format_decimal_plain
 
 logger = logging.getLogger("api.miniapp")
 router = APIRouter(prefix="/finance")
-
-
-def _lookup_out(lookup: CandidateLookup) -> MiniAppCandidateLookupOut:
-    return MiniAppCandidateLookupOut(
-        status=lookup.status,
-        candidate=candidate_out(lookup.candidate),
-        reason=lookup.reason,
-    )
-
-
-def _action_out(
-    services: Services, status_value: str, payment_id: int | None
-) -> MiniAppPaymentActionOut:
-    payment = (
-        payment_out(services.guest_payments_workflow, payment_id)
-        if payment_id is not None
-        else None
-    )
-    return MiniAppPaymentActionOut(status=status_value, payment=payment)
-
-
-def _view_out(view: PaidPaymentView) -> MiniAppPaymentOut:
-    return payment_view_out(view)
-
-
-def _active_view_or_404(
-    services: Services, payment_id: int
-) -> PaidPaymentView:
-    view = services.guest_payments_workflow.get_paid_payment(payment_id)
-    if view is None or view.payment.cancelled_at is not None:
-        raise HTTPException(status_code=404, detail="Оплата не найдена")
-    return view
-
-
-def _require_second_slot(view: PaidPaymentView) -> None:
-    payment = view.payment
-    if payment.cancelled_at is not None:
-        raise HTTPException(status_code=409, detail="Оплата отменена")
-    if int(payment.guests_covered) != 2:
-        raise HTTPException(
-            status_code=409, detail="Эта оплата не рассчитана на двоих"
-        )
-    if payment.second_user_id is not None:
-        raise HTTPException(
-            status_code=409, detail="Второй участник уже указан"
-        )
-
-
-def _require_collection_or_404(
-    services: Services, collection_id: int
-) -> None:
-    if services.collections.get_collection(collection_id) is None:
-        raise HTTPException(status_code=404, detail="Сбор не найден")
-
-
-def _participant_out(
-    view: CollectionParticipantView,
-) -> MiniAppCollectionParticipantOut:
-    user = UserOut.model_validate(view.user)
-    return MiniAppCollectionParticipantOut(
-        **user.model_dump(), paid=view.paid
-    )
-
-
-def _statement_rows(
-    session, fee: FeeConfig
-) -> list[MiniAppStatementRowOut]:
-    rows: list[MiniAppStatementRowOut] = []
-    for pending in session.rows:
-        rows.append(
-            MiniAppStatementRowOut(
-                row_index=pending.row_index,
-                date=pending.entry.date,
-                status="pending",
-                reason=None,
-                candidate=candidate_out(pending.candidate),
-                amount_minor=pending.amount_minor,
-                currency=pending.entry.currency,
-                guests_covered=pending.guests_covered,
-                details=pending.entry.details_raw,
-            )
-        )
-    for outcome in session.outcomes:
-        amount_minor = (
-            fee.to_minor(outcome.amount.amount)
-            if outcome.amount is not None
-            else None
-        )
-        currency = (
-            outcome.amount.currency.code
-            if outcome.amount is not None
-            else None
-        )
-        rows.append(
-            MiniAppStatementRowOut(
-                row_index=outcome.row_index,
-                date=outcome.date or None,
-                status=outcome.status,
-                reason=outcome.reason,
-                candidate=candidate_out(outcome.candidate),
-                amount_minor=amount_minor,
-                currency=currency,
-                guests_covered=outcome.guests_covered,
-                details=outcome.details,
-            )
-        )
-    rows.sort(key=lambda item: item.row_index)
-    return rows
 
 
 # ----------------------------------------------------------------------
@@ -231,32 +113,7 @@ def update_collection(
     services: ServicesDep,
 ) -> MiniAppCollectionOut:
     actor = require_admin(request)
-    fields = set(payload.model_fields_set)
-    if not fields:
-        raise HTTPException(
-            status_code=422, detail="Нет изменений для сохранения"
-        )
-    if "title" in fields and payload.title is None:
-        raise HTTPException(status_code=422, detail="Укажите название сбора")
-    if "fee_amount" in fields and payload.fee_amount is None:
-        raise HTTPException(status_code=422, detail="Укажите сумму взноса")
-    if "tolerance_percent" in fields and payload.tolerance_percent is None:
-        raise HTTPException(
-            status_code=422, detail="Укажите допустимое отклонение"
-        )
-    if "reminders_enabled" in fields and payload.reminders_enabled is None:
-        raise HTTPException(
-            status_code=422, detail="Некорректное значение напоминаний"
-        )
-    updates: dict = {}
-    for field in (
-        "title",
-        "fee_amount",
-        "tolerance_percent",
-        "reminders_enabled",
-    ):
-        if field in fields:
-            updates[field] = getattr(payload, field)
+    updates = validated_collection_updates(payload)
     collection = services.collections.update_collection(
         collection_id, **updates
     )
@@ -265,7 +122,7 @@ def update_collection(
         "MiniApp collection updated actor_id=%s collection_id=%s fields=%s",
         actor.id,
         collection_id,
-        sorted(fields),
+        sorted(updates),
     )
     return collection_out(services, stats)
 
@@ -493,41 +350,7 @@ async def analyze_statement(
 ) -> MiniAppStatementAnalysisOut:
     require_admin(request)
     fee = require_collection_fee(services, collection_id)
-    metadata_error = validate_pdf_metadata(
-        file.filename, file.content_type, file.size
-    )
-    if metadata_error:
-        raise HTTPException(status_code=422, detail=metadata_error)
-    data = await file.read(MAX_PDF_BYTES + 1)
-    if len(data) > MAX_PDF_BYTES:
-        raise HTTPException(
-            status_code=413, detail="Файл слишком большой (максимум 20 МиБ)."
-        )
-    if not data:
-        raise HTTPException(status_code=422, detail="Файл пустой.")
-    if not has_pdf_magic(data):
-        raise HTTPException(
-            status_code=422, detail="Файл не является корректным PDF."
-        )
-    try:
-        session = await asyncio.to_thread(
-            services.guest_payments_workflow.prepare_statement_pdf,
-            collection_id,
-            data,
-            fee,
-        )
-    except Exception as exc:
-        logger.warning(
-            "MiniApp PDF analysis failed: %s", exc, exc_info=True
-        )
-        raise HTTPException(
-            status_code=422,
-            detail="Не удалось прочитать PDF. Убедитесь, что это PDF-выписка.",
-        ) from exc
-    return MiniAppStatementAnalysisOut(
-        rows=_statement_rows(session, fee),
-        errors=list(session.errors),
-    )
+    return await analyze_statement_pdf(services, collection_id, fee, file)
 
 
 @router.post(
@@ -734,20 +557,7 @@ def attach_second_user(
     result = services.guest_payments.attach_second_user(
         payment_id, payload.user_id
     )
-    messages = {
-        "not_found": (404, "Оплата или пользователь не найдены"),
-        "cancelled": (409, "Оплата отменена"),
-        "same_as_first": (409, "Нельзя указать первого участника"),
-        "not_group": (409, "Эта оплата не рассчитана на двоих"),
-        "not_participant": (409, "Пользователь не участвует в сборе"),
-        "conflict": (409, "Второй участник уже указан"),
-        "already_paid": (409, "Этот пользователь уже оплатил"),
-    }
-    if not result.ok:
-        code, detail = messages.get(
-            result.status, (409, "Не удалось указать второго участника")
-        )
-        raise HTTPException(status_code=code, detail=detail)
+    _raise_attach_error(result)
     logger.info(
         "MiniApp second user updated actor_id=%s payment_id=%s user_id=%s status=%s",
         actor.id,

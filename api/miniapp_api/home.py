@@ -6,7 +6,8 @@ import time
 from fastapi import APIRouter, Request
 
 from api.deps import ServicesDep
-from api.miniapp_api.common import finance_overview, require_admin
+from api.finance_common import finance_overview
+from api.miniapp_api.common import require_admin
 from api.schemas import (
     MiniAppAccessOut,
     MiniAppAccessPatch,
