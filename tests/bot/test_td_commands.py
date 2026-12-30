@@ -658,3 +658,152 @@ async def test_td_media_shown_scheduler_missing_payload_permanent(
     assert processed == 1
     job = services.outbox.get_by_dedup("td:shown:missing")
     assert job.status == "done"
+
+
+@pytest.mark.asyncio
+async def test_chat_line_emits_plain_group_text(db, bot_and_session, admin_id):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    _plugin, dp = _plugin_dispatcher(ctx)
+
+    await dp.feed_update(
+        bot,
+        _update(update_id=1, text="  диджей\nсделай   погромче ", user_id=1),
+    )
+
+    events = _events(ctx.services)
+    assert [e["data"]["name"] for e in events] == ["line"]
+    assert events[0]["type"] == "command"
+    assert events[0]["data"]["args"] == {
+        "text": "диджей сделай погромче",
+        "message_id": 1,
+    }
+    assert events[0]["data"]["author"]["tg_id"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text",
+    [
+        "я",
+        "а" * 81,
+        "/unknown привет",
+        "смотри https://example.com/x",
+        "заходи на example.com",
+        "привет @sanya",
+        "звони +7 777 123 45 67",
+        "код 48213",
+    ],
+)
+async def test_chat_line_skips_unsafe_text(db, bot_and_session, admin_id, text):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    _plugin, dp = _plugin_dispatcher(ctx)
+
+    await dp.feed_update(bot, _update(update_id=1, text=text, user_id=1))
+
+    assert _events(ctx.services) == []
+
+
+@pytest.mark.asyncio
+async def test_chat_line_private_forwarded_and_bots_ignored(
+    db, bot_and_session, admin_id
+):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    _plugin, dp = _plugin_dispatcher(ctx)
+
+    await dp.feed_update(
+        bot, _update(update_id=1, text="привет", chat_type="private", chat_id=1)
+    )
+    for update_id, patch in (
+        (
+            2,
+            {
+                "forward_origin": {
+                    "type": "hidden_user",
+                    "date": 0,
+                    "sender_user_name": "x",
+                }
+            },
+        ),
+        (3, {"from": {"id": 9, "is_bot": True, "first_name": "Bot"}}),
+    ):
+        raw = _update(update_id=update_id, text="привет").model_dump(
+            mode="json", by_alias=True, exclude_unset=True
+        )
+        raw["message"].update(patch)
+        raw["message"]["date"] = 0
+        await dp.feed_update(bot, Update.model_validate(raw))
+
+    assert _events(ctx.services) == []
+
+
+@pytest.mark.asyncio
+async def test_chat_line_limits_do_not_affect_commands(
+    db, bot_and_session, admin_id
+):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    plugin, dp = _plugin_dispatcher(ctx)
+
+    for update_id, text, user_id in (
+        (1, "первое", 1),
+        (2, "сразу второе", 1),
+        (3, "другой человек", 2),
+        (4, "/boom", 1),
+    ):
+        await dp.feed_update(
+            bot, _update(update_id=update_id, text=text, user_id=user_id)
+        )
+    names = [e["data"]["name"] for e in _events(ctx.services)]
+    assert names == ["line", "line", "boom"]
+
+    plugin._line_last.clear()
+    await dp.feed_update(bot, _update(update_id=5, text="третье", user_id=1))
+    assert len(_events(ctx.services)) == 4
+
+
+@pytest.mark.asyncio
+async def test_chat_line_respects_switches_and_bans(
+    db, bot_and_session, admin_id
+):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    _plugin, dp = _plugin_dispatcher(ctx)
+    services = ctx.services
+    by = {"tg_id": admin_id, "name": "Admin"}
+
+    services.td.apply_control("chat_media", False, by)
+    before = len(_events(services))
+    await dp.feed_update(bot, _update(update_id=1, text="привет", user_id=1))
+    assert len(_events(services)) == before
+
+    services.td.apply_control("chat_media", True, by)
+    services.td.ban_author("guest", by)
+    before = len(_events(services))
+    await dp.feed_update(bot, _update(update_id=2, text="привет", user_id=1))
+    assert len(_events(services)) == before
+
+
+@pytest.mark.asyncio
+async def test_chat_line_never_swallows_text(db, bot_and_session, admin_id):
+    bot, _session = bot_and_session
+    ctx = _ctx(db, admin_id)
+    plugin = Plugin(ctx)
+    router = Router(name="td_test")
+    plugin.register_group(router)
+    seen: list[str] = []
+
+    async def _later(message) -> None:
+        seen.append(message.text)
+
+    router.message.register(_later)
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    await dp.feed_update(bot, _update(update_id=1, text="привет", user_id=1))
+    await dp.feed_update(bot, _update(update_id=2, text="код 48213", user_id=1))
+
+    assert seen == ["привет", "код 48213"]
+    assert len(_events(ctx.services)) == 1

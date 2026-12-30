@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Optional
 
 from aiogram import Bot, F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.enums import ChatType
 from aiogram.types import Message
 
@@ -16,6 +18,17 @@ _LOG = logging.getLogger("td.commands")
 
 USER_COMMAND_COOLDOWN_S = 30.0
 CHAT_COMMAND_COOLDOWN_S = 5.0
+USER_LINE_COOLDOWN_S = 5.0
+
+LINE_MIN_LENGTH = 2
+LINE_MAX_LENGTH = 80
+
+# The ticker is public: links, contacts and codes must never reach the screen.
+_LINE_FORBIDDEN_RE = re.compile(
+    r"@|://|\bwww\.|\b[\w-]+\.(?:[a-z]{2,}|рф)\b(?:/|\b)"
+    r"|\d(?:[\s().+-]*\d){4,}",
+    re.IGNORECASE,
+)
 
 _GUEST_ALIASES = {
     "boom": "boom",
@@ -74,6 +87,25 @@ def _is_admin_command(message: Message) -> bool:
     return bool(parsed and parsed[0] in _ADMIN_COMMANDS)
 
 
+def _line_text(message: Message) -> Optional[str]:
+    """Text for the on-screen ticker, or None when it must not be shown."""
+    text = " ".join((message.text or "").split())
+    if not LINE_MIN_LENGTH <= len(text) <= LINE_MAX_LENGTH:
+        return None
+    if text.startswith("/") or _LINE_FORBIDDEN_RE.search(text):
+        return None
+    if message.forward_origin is not None or message.via_bot is not None:
+        return None
+    if message.from_user is None or message.from_user.is_bot:
+        return None
+    if any(
+        entity.type in {"url", "text_link", "mention", "text_mention"}
+        for entity in message.entities or []
+    ):
+        return None
+    return text
+
+
 def _message_author(message: Message) -> Optional[dict]:
     user = message.from_user
     if user is None:
@@ -106,6 +138,7 @@ class Plugin:
         self._users = self._ctx.services.users
         self._user_last: dict[int, float] = {}
         self._chat_last: dict[int, float] = {}
+        self._line_last: dict[int, float] = {}
 
     def user_menu_button(self):
         return None
@@ -133,6 +166,11 @@ class Plugin:
             self._on_admin_command,
             F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}),
             _is_admin_command,
+        )
+        router.message.register(
+            self._on_chat_line,
+            F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}),
+            F.text,
         )
 
     async def _notify_td(self) -> None:
@@ -239,6 +277,42 @@ class Plugin:
                 "Failed to emit TD command name=%s", command_name
             )
             return
+        await self._notify_td()
+
+    async def _on_chat_line(self, message: Message, bot: Bot) -> None:
+        try:
+            await self._emit_chat_line(message)
+        except Exception:
+            _LOG.exception("Failed to emit TD chat line")
+        # Never swallow plain text: other group handlers may need it.
+        raise SkipHandler
+
+    async def _emit_chat_line(self, message: Message) -> None:
+        text = _line_text(message)
+        author = _message_author(message)
+        if text is None or author is None:
+            return
+        user_id = int(author["tg_id"])
+        now = time.monotonic()
+        last = self._line_last.get(user_id)
+        if last is not None and now - last < USER_LINE_COOLDOWN_S:
+            return
+        if not await self._is_guest_features_enabled():
+            return
+        state = await asyncio.to_thread(self._td.get_state)
+        if not state["chat_media"]:
+            return
+        if await asyncio.to_thread(
+            self._td.is_author_banned, user_id, author["username"]
+        ):
+            return
+        self._line_last[user_id] = now
+        await asyncio.to_thread(
+            self._td.emit_command,
+            "line",
+            {"text": text, "message_id": int(message.message_id)},
+            author,
+        )
         await self._notify_td()
 
     async def _on_admin_command(
