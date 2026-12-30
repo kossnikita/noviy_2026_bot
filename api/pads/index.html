@@ -94,7 +94,7 @@ footer code{color:var(--ink);font-size:13px}
   </div>
 </form>
 
-<p id="hint">Жми пэды на пульте, мышкой или клавишами: 1–8 и Q–I.</p>
+<p id="hint">На пульте: SHIFT + HOT CUE, потом пэды. Ещё можно мышкой или клавишами: 1–8 и Q–I.</p>
 <div class="decks">
   <section><h2>Дека 1</h2><div class="pads" id="deck1"></div></section>
   <section><h2>Дека 2</h2><div class="pads" id="deck2"></div></section>
@@ -138,17 +138,17 @@ const DECKS = [
 const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8'], ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I']];
 const PADS = DECKS.flat();
 const KNOBS = [
-  ['knob1', 'Ручка 1'], ['knob2', 'Ручка 2'], ['knob3', 'Ручка 3'],
-  ['knob4', 'Ручка 4'], ['knob5', 'Ручка 5'],
+  ['knob1', 'Зум'], ['knob2', 'Наклон'], ['knob3', 'Бас'],
+  ['knob4', 'Сила эффектов'], ['knob5', 'Точки в облаке'],
 ];
 const PAD_NAMES = new Set(PADS.map(p => p[0]));
 
 /* Control key: "n:<status low nibble>:<note>" or "c:<channel>:<cc>".
-   Defaults are the DDJ-400 sampler pads, eight per deck, plus filters, EQ and
+   Defaults are the DDJ-400 keyboard-mode pads (SHIFT + HOT CUE), eight per deck, plus filters, EQ and
    Beat FX level. Any of them can be rebound on the page. */
 const DEFAULTS = (() => {
   const map = {};
-  DECKS.forEach((deck, d) => deck.forEach(([name], i) => { map[`n:${d ? 9 : 7}:${48 + i}`] = name; }));
+  DECKS.forEach((deck, d) => deck.forEach(([name], i) => { map[`n:${d ? 9 : 7}:${64 + i}`] = name; }));
   return Object.assign(map, {
     'c:6:23': 'knob1', 'c:6:24': 'knob2', 'c:0:15': 'knob3', 'c:4:2': 'knob4', 'c:0:7': 'knob5',
   });
@@ -172,7 +172,7 @@ const store = {
 };
 const validMap = m => m && typeof m === 'object' && !Array.isArray(m) &&
   Object.values(m).every(v => PAD_NAMES.has(v) || KNOBS.some(k => k[0] === v));
-let map = store.get('map', null);
+let map = store.get('map2', null);
 if (!validMap(map)) map = { ...DEFAULTS };
 
 /* A token can arrive as #token=...: the fragment never reaches the server or its logs. */
@@ -540,7 +540,7 @@ function setLearning(v) {
   $('learnBtn').setAttribute('aria-pressed', v);
   $('learnBtn').textContent = v ? 'Готово' : 'Привязать кнопки';
   document.body.classList.toggle('learn', v);
-  hint(v ? 'Нажми эффект или ручку на странице, потом кнопку или ручку на пульте.' : 'Жми пэды на пульте, мышкой или клавишами: 1–8 и Q–I.', v);
+  hint(v ? 'Нажми эффект или ручку на странице, потом кнопку или ручку на пульте.' : 'На пульте: SHIFT + HOT CUE, потом пэды. Ещё можно мышкой или клавишами: 1–8 и Q–I.', v);
   render();
 }
 function select(name) {
@@ -552,7 +552,7 @@ function bind(key, isCc) {
   if (!PAD_NAMES.has(selected) && !isCc) { hint('Это кнопка, а нужна ручка. Покрути ручку.', true); return; }
   for (const k of Object.keys(map)) if (map[k] === selected) delete map[k];
   map[key] = selected;
-  store.set('map', map);
+  store.set('map2', map);
   selected = null;
   hint(`Привязал: ${describe(key)}. Выбери следующий эффект или нажми «Готово».`, true);
   render();
@@ -616,7 +616,7 @@ function openSettings(v) { $('setBox').hidden = !v; $('setBtn').setAttribute('ar
 $('setBtn').onclick = () => openSettings($('setBox').hidden);
 $('learnBtn').onclick = () => setLearning(!learning);
 $('midiBtn').onclick = openMidi;
-$('resetBtn').onclick = () => { releaseWhere(() => true); map = { ...DEFAULTS }; store.set('map', map); hint('Привязка сброшена: режим Sampler, у каждой деки свои эффекты.'); render(); };
+$('resetBtn').onclick = () => { releaseWhere(() => true); map = { ...DEFAULTS }; store.set('map2', map); hint('Привязка сброшена: режим Keyboard (SHIFT + HOT CUE), у каждой деки свои эффекты.'); render(); };
 $('setBox').onsubmit = e => {
   e.preventDefault();
   token = $('token').value.trim();
