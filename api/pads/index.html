@@ -112,45 +112,46 @@ footer code{color:var(--ink);font-size:13px}
 {
 const $ = id => document.getElementById(id);
 
-/* Effect names come from td-ws-contract.md, section 6. */
+/* Wire names come from td-ws-contract.md, section 6; TouchDesigner decides what each one does,
+   so the titles here follow its current layout. */
 const DECKS = [
   [
     ['mosh_freeze', 'Залип', 'держать', '#ff5d8f'],
     ['mosh_pull', 'Тянуть', 'держать', '#ff8a4c'],
     ['mosh_flow', 'Плыть', 'держать', '#ffc857'],
-    ['clean', 'Чисто', 'нажать', '#f2f3f5'],
-    ['burst', 'Взрыв', 'нажать', '#5fe39a'],
+    ['clean', 'Облако точек', 'держать', '#f2f3f5'],
+    ['burst', 'Шар в тоннеле', 'держать', '#5fe39a'],
     ['kaleido', 'Калейдоскоп', 'держать', '#4fd8e8'],
     ['melt', 'Растечься', 'держать', '#7a9bff'],
-    ['freeze', 'Стоп-кадр', 'держать', '#c58bff'],
+    ['freeze', 'Без эффектов', 'вкл / выкл', '#c58bff'],
   ],
   [
-    ['snow', 'Метель', 'держать', '#a9dcff'],
+    ['snow', 'Качка', 'держать', '#a9dcff'],
     ['heads', 'Головы', 'держать', '#ffb08a'],
-    ['chat_photo', 'Фото из чата', 'нажать', '#ffe27a'],
-    ['next_scene', 'Другая сцена', 'нажать', '#f2f3f5'],
+    ['chat_photo', 'Ник на кресте', 'нажать', '#ffe27a'],
+    ['next_scene', 'Слова', 'держать', '#f2f3f5'],
     ['sort', 'Пиксели текут', 'держать', '#ff7ad1'],
     ['slit', 'Кривое время', 'держать', '#58e0c0'],
     ['ascii', 'Символы', 'держать', '#9be564'],
-    ['pump', 'Качать в бит', 'держать', '#ff6b5e'],
+    ['pump', '8 миллисекунд', 'нажать', '#ff6b5e'],
   ],
 ];
 const KEYS = [['1', '2', '3', '4', '5', '6', '7', '8'], ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I']];
 const PADS = DECKS.flat();
 const KNOBS = [
-  ['knob1', 'Зум'], ['knob2', 'Наклон'], ['knob3', 'Бас'],
-  ['knob4', 'Сила эффектов'], ['knob5', 'Точки в облаке'],
+  ['knob1', 'Фильтр, дека 1'], ['knob2', 'Фильтр, дека 2'],
+  ['knob4', 'Сила эффектов'],
 ];
 const PAD_NAMES = new Set(PADS.map(p => p[0]));
 
 /* Control key: "n:<status low nibble>:<note>" or "c:<channel>:<cc>".
-   Defaults are the DDJ-400 keyboard-mode pads (SHIFT + HOT CUE), eight per deck, plus filters, EQ and
+   Defaults are the DDJ-400 keyboard-mode pads (SHIFT + HOT CUE), eight per deck, plus filters and
    Beat FX level. Any of them can be rebound on the page. */
 const DEFAULTS = (() => {
   const map = {};
   DECKS.forEach((deck, d) => deck.forEach(([name], i) => { map[`n:${d ? 9 : 7}:${64 + i}`] = name; }));
   return Object.assign(map, {
-    'c:6:23': 'knob1', 'c:6:24': 'knob2', 'c:0:15': 'knob3', 'c:4:2': 'knob4', 'c:0:7': 'knob5',
+    'c:6:23': 'knob1', 'c:6:24': 'knob2', 'c:4:2': 'knob4',
   });
 })();
 const KNOWN = {
@@ -172,7 +173,7 @@ const store = {
 };
 const validMap = m => m && typeof m === 'object' && !Array.isArray(m) &&
   Object.values(m).every(v => PAD_NAMES.has(v) || KNOBS.some(k => k[0] === v));
-let map = store.get('map2', null);
+let map = store.get('map3', null);
 if (!validMap(map)) map = { ...DEFAULTS };
 
 /* A token can arrive as #token=...: the fragment never reaches the server or its logs. */
@@ -552,7 +553,7 @@ function bind(key, isCc) {
   if (!PAD_NAMES.has(selected) && !isCc) { hint('Это кнопка, а нужна ручка. Покрути ручку.', true); return; }
   for (const k of Object.keys(map)) if (map[k] === selected) delete map[k];
   map[key] = selected;
-  store.set('map2', map);
+  store.set('map3', map);
   selected = null;
   hint(`Привязал: ${describe(key)}. Выбери следующий эффект или нажми «Готово».`, true);
   render();
@@ -616,7 +617,7 @@ function openSettings(v) { $('setBox').hidden = !v; $('setBtn').setAttribute('ar
 $('setBtn').onclick = () => openSettings($('setBox').hidden);
 $('learnBtn').onclick = () => setLearning(!learning);
 $('midiBtn').onclick = openMidi;
-$('resetBtn').onclick = () => { releaseWhere(() => true); map = { ...DEFAULTS }; store.set('map2', map); hint('Привязка сброшена: режим Keyboard (SHIFT + HOT CUE), у каждой деки свои эффекты.'); render(); };
+$('resetBtn').onclick = () => { releaseWhere(() => true); map = { ...DEFAULTS }; store.set('map3', map); hint('Привязка сброшена: режим Keyboard (SHIFT + HOT CUE), у каждой деки свои эффекты.'); render(); };
 $('setBox').onsubmit = e => {
   e.preventDefault();
   token = $('token').value.trim();
