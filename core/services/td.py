@@ -529,6 +529,16 @@ class TdService:
             self._notify()
         return self._row_to_message(row) if row is not None else {}
 
+    def is_author_banned(
+        self, tg_id: int, username: Optional[str]
+    ) -> bool:
+        with self.db.session() as s:
+            user = s.get(User, int(tg_id))
+            if user is not None and user.is_blacklisted:
+                return True
+            norm = normalize_username(username)
+            return bool(norm and s.get(Blacklist, norm) is not None)
+
     def ban_author(
         self, username: str, by: Mapping[str, Any]
     ) -> BanResult:
